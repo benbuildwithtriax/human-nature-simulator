@@ -5,7 +5,7 @@ import { randomSeedWord } from '../engine/rng';
 import { stepDay } from '../engine/simulation';
 import type { World } from '../engine/types';
 
-export type ViewKey = 'society' | 'individuals' | 'relationships' | 'observatory' | 'archive' | 'god';
+export type ViewKey = 'society' | 'individuals' | 'relationships' | 'observatory' | 'archive' | 'god' | 'guide';
 export const VIEWS: { key: ViewKey; numeral: string; title: string; short: string; blurb: string }[] = [
   { key: 'society', numeral: 'I', title: 'The Society', short: 'Society', blurb: 'Overview of the population' },
   { key: 'individuals', numeral: 'II', title: 'Individuals', short: 'People', blurb: 'Character directory' },
@@ -25,7 +25,7 @@ export const SPEEDS = [
 
 const viewFromHash = (): ViewKey => {
   const h = location.hash.replace(/^#\/?/, '');
-  return VIEWS.some((v) => v.key === h) ? (h as ViewKey) : 'society';
+  return h === 'guide' || VIEWS.some((v) => v.key === h) ? (h as ViewKey) : 'society';
 };
 
 interface SimStore {

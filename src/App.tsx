@@ -8,6 +8,7 @@ import { Transport } from './ui/Transport';
 import { CATEGORY_COLOR } from './ui/primitives';
 import { Archive } from './views/Archive';
 import { GodMode } from './views/GodMode';
+import { Guide } from './views/Guide';
 import { Individuals } from './views/Individuals';
 import { Observatory } from './views/Observatory';
 import { Relationships } from './views/Relationships';
@@ -43,6 +44,7 @@ function useClock() {
       } else if (e.key === '.' || e.key === 'ArrowRight') s.step(1);
       else if (e.key === 'Escape') s.select(null);
       else if (/^[1-6]$/.test(e.key)) s.setView(VIEWS[Number(e.key) - 1].key);
+      else if (e.key === '?') s.setView('guide');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -85,6 +87,19 @@ function Nav() {
           );
         })}
       </ul>
+      <button
+        type="button"
+        onClick={() => setView('guide')}
+        aria-current={view === 'guide' ? 'page' : undefined}
+        className={`relative hidden w-full items-center gap-3 border-t border-line px-5 py-3 text-left transition-colors lg:flex ${view === 'guide' ? 'bg-raise text-fg' : 'text-dim hover:bg-raise/50 hover:text-fg'}`}
+      >
+        <span className={`absolute inset-y-0 left-0 w-0.5 bg-gold transition-opacity ${view === 'guide' ? 'opacity-100' : 'opacity-0'}`} />
+        <span className={`num w-6 text-right text-[11px] ${view === 'guide' ? 'text-gold' : 'text-mute'}`}>?</span>
+        <span>
+          <span className="block text-[13px] font-medium tracking-wide">Guide</span>
+          <span className="block text-[11px] text-mute">How it all works</span>
+        </span>
+      </button>
       <div className="hidden space-y-1 border-t border-line px-5 py-4 text-[11px] text-mute lg:block">
         <div className="flex justify-between gap-2">
           <span className="label">Seed</span>
@@ -96,7 +111,7 @@ function Nav() {
           <span className="label">Record</span>
           <span className="num text-dim">{savedAt ? `saved ${new Date(savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : 'in memory'}</span>
         </div>
-        <div className="pt-2 leading-snug">Space run / pause · → one day · 1–6 sections</div>
+        <div className="pt-2 leading-snug">Space run / pause · → one day · 1–6 sections · ? guide</div>
       </div>
     </nav>
   );
@@ -135,7 +150,18 @@ function TopBar() {
           </div>
         )}
       </div>
-      <Transport compact />
+      <div className="flex items-center gap-2">
+        <Transport compact />
+        <button
+          type="button"
+          onClick={() => useSim.getState().setView('guide')}
+          aria-label="Open the guide"
+          title="How the simulator works (?)"
+          className="num flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[3px] border border-line bg-raise text-xs text-dim transition-colors hover:border-edge hover:text-gold lg:hidden"
+        >
+          ?
+        </button>
+      </div>
     </header>
   );
 }
@@ -189,6 +215,7 @@ export default function App() {
             {view === 'observatory' && <Observatory />}
             {view === 'archive' && <Archive />}
             {view === 'god' && <GodMode />}
+            {view === 'guide' && <Guide />}
           </div>
         </main>
       </div>
