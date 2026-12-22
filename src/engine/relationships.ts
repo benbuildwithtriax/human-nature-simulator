@@ -211,7 +211,9 @@ export function evaluateRelationships(S: Sim) {
       const pair = `${a.name} and ${b.name}`;
       const actors = [a.id, b.id];
       if (k === 'friendship' && (prev === 'acquaintance' || prev === 'distrust')) {
-        emit(S, { category: 'social', kind: 'friendship', title: 'A friendship forms', text: `${pair} have become friends.`, actors, importance: 2 });
+        // Ordinary friendships are routine news; one that grows out of past conflict is notable.
+        const mended = r.conflicts > 0;
+        emit(S, { category: 'social', kind: 'friendship', title: mended ? 'An unlikely friendship' : 'A friendship forms', text: mended ? `${pair}, who have quarrelled before, have become friends.` : `${pair} have become friends.`, actors, importance: mended ? 2 : 1 });
       } else if (k === 'family') {
         emit(S, {
           category: 'social',

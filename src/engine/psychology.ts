@@ -26,7 +26,7 @@ export function updatePsychology(S: Sim) {
 
     const tLonely = 78 - Math.min(friends, 6) * 7 - partner * 24 - kin * 5 + (tr(p, 'extraversion') - 0.5) * 34;
     const tStress =
-      26 + neuro * 30 + (p.hardship > 0 ? 28 : 0) + (p.job ? 0 : 13) + (1 - security) * 13 + enemies * 5 + phaseStress - tr(p, 'conscientiousness') * 5 - partner * 4 - kin * 4 + (p.office ? 6 : 0);
+      20 + neuro * 42 + (p.hardship > 0 ? 28 : 0) + (p.job ? 0 : 13) + (1 - security) * 13 + enemies * 5 + phaseStress - tr(p, 'conscientiousness') * 5 - partner * 4 - kin * 4 + (p.office ? 6 : 0);
     // Envy: the ambitious measure themselves against their neighbours.
     const envy = tr(p, 'ambition') * 12 * (1 - (rank.get(p.id) ?? 0.5));
     const tHappy =

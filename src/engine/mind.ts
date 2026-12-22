@@ -98,7 +98,7 @@ export const ruleMind: Mind = {
             friendly.map((x) => x.r.affinity + 25 + (x.o.home === p.home ? 10 : 0)),
           ),
         );
-      for (const x of picks) add('socialise', 0.2 + 0.65 * T('extraversion') + 0.6 * M('loneliness') + x.r.affinity / 250, [M('loneliness') > 0.6 ? 'loneliness' : 'sociable nature'], { target: x.o });
+      for (const x of picks) add('socialise', 0.02 + 1.0 * T('extraversion') + 0.6 * M('loneliness') + x.r.affinity / 250, [M('loneliness') > 0.6 ? 'loneliness' : 'sociable nature'], { target: x.o });
     }
     if (rels.length < S.alive.length - 1) {
       const known = new Set(rels.map((x) => x.o.id));
@@ -108,7 +108,7 @@ export const ruleMind: Mind = {
           strangers,
           strangers.map((x) => 1 + (x.home === p.home ? 2 : 0) + (x.sector === p.sector ? 1.5 : 0)),
         );
-        add('socialise', 0.1 + 0.45 * T('extraversion') + 0.4 * T('openness') + 0.45 * M('loneliness'), ['openness to new people'], { target: o });
+        add('socialise', -0.1 + 0.8 * T('extraversion') + 0.45 * T('openness') + 0.45 * M('loneliness'), ['openness to new people'], { target: o });
       }
     }
     const confidant = best(
@@ -199,7 +199,7 @@ export const ruleMind: Mind = {
     }
     if (foe) {
       add('undermine', -0.36 + 0.95 * (1 - T('honesty')) * (0.4 + T('ambition')) + -foeAff / 160 - 0.55 * T('agreeableness') - 0.3 * T('empathy') + 0.2 * T('neuroticism'), ['resentment', 'flexible scruples'], { target: foe });
-      if (foeAff < -28 && w.day - (rels.find((x) => x.o === foe)?.r.lastConflictDay ?? -99) > 7) add('confront', -0.36 + 0.55 * T('assertiveness') + 0.5 * T('impulsiveness') + -foeAff / 170 - 0.5 * T('agreeableness') + 0.25 * T('neuroticism'), ['assertiveness', 'a short fuse'], { target: foe });
+      if (foeAff < -28 && w.day - (rels.find((x) => x.o === foe)?.r.lastConflictDay ?? -99) > 7) add('confront', -0.55 + 0.95 * T('assertiveness') + 0.45 * T('impulsiveness') + -foeAff / 170 - 0.5 * T('agreeableness') + 0.25 * T('neuroticism'), ['assertiveness', 'a short fuse'], { target: foe });
     }
     if (T('honesty') < 0.45) {
       const mark = best(
@@ -237,7 +237,7 @@ export const ruleMind: Mind = {
         if (subject) add('gossip', 0.02 + 0.35 * T('extraversion') + 0.3 * (1 - T('conscientiousness')) + Math.abs(subject.r.affinity) / 220 + 0.15 * (1 - T('honesty')), ['a taste for talk'], { target: l.o, about: subject.o });
       }
     }
-    add('rest', 0.1 + 0.95 * M('stress') + 0.25 * (1 - T('extraversion')) + (M('stress') > 0.8 ? 0.3 : 0), [M('stress') > 0.6 ? 'exhaustion' : 'need for solitude']);
+    add('rest', 0.05 + 0.85 * M('stress') + 0.45 * (1 - T('extraversion')) + (M('stress') > 0.8 ? 0.3 : 0), [M('stress') > 0.6 ? 'exhaustion' : 'need for solitude']);
     if (days > 45 && rels.filter((x) => x.r.affinity >= 30).length >= 3) add('host', -0.18 + 0.55 * T('extraversion') + 0.25 * T('agreeableness') + 0.25 * T('ambition'), ['sociable nature', 'means to entertain']);
 
     // --- Choose ----------------------------------------------------------

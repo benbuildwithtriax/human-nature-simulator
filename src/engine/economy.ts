@@ -93,7 +93,7 @@ function partnerDynamics(S: Sim, b: Business) {
     [y, x],
   ] as const) {
     const temptation = 0.006 * Math.pow(1 - tr(thief, 'honesty'), 2) * (0.5 + tr(thief, 'ambition')) * (thief.hardship ? 2 : 1) * (1.4 - trustOf(r, thief.id) / 100);
-    if (b.cash < S.need * 20 || !rng.chance(temptation)) continue;
+    if (b.cash < S.need * 20 || tr(thief, 'honesty') > 0.5 || !rng.chance(temptation)) continue;
     const take = Math.round(b.cash * 0.35);
     b.cash -= take;
     thief.wealth += take;

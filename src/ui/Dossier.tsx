@@ -125,7 +125,7 @@ function Profile({ w, p }: { w: World; p: Person }) {
           ['Promises kept', rec.promisesKept],
           ['Promises broken', rec.promisesBroken],
           ['Betrayals', rec.betrayals],
-          ['Public quarrels', rec.conflicts],
+          ['Quarrels started', rec.conflicts],
           ['Days in hardship', rec.hardshipDays],
         ].map(([l, v]) => (
           <div key={l}>

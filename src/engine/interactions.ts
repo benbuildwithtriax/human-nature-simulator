@@ -5,6 +5,9 @@ import type { Choice } from './mind';
 import { bump, ensureRel, trustOf } from './relationships';
 import type { Person } from './types';
 
+/** Lower-case only the leading article, keeping proper nouns intact. */
+const lc = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+
 const social = (S: Sim): string => {
   const spots = ['square', 'park', ...aliveBusinesses(S.w).filter((b) => b.sector === 'hospitality').map((b) => b.id)];
   return S.rng.pick(spots);
@@ -88,7 +91,8 @@ const R: Record<string, Resolver> = {
     at(a, loc, `Passing time with ${b.first}`);
     if (b.activity === '') at(b, loc, `Passing time with ${a.first}`);
     if (good) {
-      const r = bump(S, a, b, { aff: S.rng.range(2, 5) + chem * 2, tA: 1.2, tB: 1.2, kind: 'coop' });
+      // The outgoing leave a warmer impression.
+      const r = bump(S, a, b, { aff: S.rng.range(1.5, 4) + chem * 2 + tr(a, 'extraversion') * 2.5, tA: 1.2, tB: 1.2, kind: 'coop' });
       for (const p of [a, b]) {
         mood(p, 'loneliness', -6);
         mood(p, 'happiness', 0.5);
@@ -250,7 +254,7 @@ const R: Record<string, Resolver> = {
     mood(a, 'motivation', 1);
     const b = businessOf(w, a);
     const job = a.job!;
-    let chance = 0.006 + tr(a, 'conscientiousness') * 0.016 + a.skill / 8000;
+    let chance = 0.002 + tr(a, 'conscientiousness') * 0.03 + a.skill / 8000;
     // Shared work breeds camaraderie — or friction, between ill-matched temperaments.
     if (b && S.rng.chance(0.3)) {
       const mates = [...b.ownerIds, ...b.employeeIds].filter((id) => id !== a.id).map((id) => w.people[id]);
@@ -480,7 +484,6 @@ const R: Record<string, Resolver> = {
     at(a, 'square', `Confronting ${b.first}`);
     b.location = 'square';
     a.record.conflicts++;
-    b.record.conflicts++;
     recordDecision(S, a, `Confronted ${b.name} in public.`, c.drivers);
     const cool = (tr(a, 'emotionalIntelligence') + tr(b, 'emotionalIntelligence') + tr(b, 'agreeableness')) / 3;
     if (S.rng.chance(cool * 0.45)) {
@@ -658,7 +661,7 @@ export function resolveOpportunities(S: Sim) {
       win.skill = clamp(win.skill + 7);
       mood(win, 'satisfaction', 8);
       mood(win, 'confidence', 6);
-      emit(S, { category: 'personal', kind: 'opportunity', title: 'An opportunity seized', text: `${win.name} won ${opp.title.toLowerCase()}.`, actors: [win.id], importance: 2, effects: 'Skill +7.' });
+      emit(S, { category: 'personal', kind: 'opportunity', title: 'An opportunity seized', text: `${win.name} won ${lc(opp.title)}.`, actors: [win.id], importance: 2, effects: 'Skill +7.' });
     } else if (opp.kind === 'post') {
       leaveJob(w, win);
       hirePublic(w, win);
@@ -690,21 +693,21 @@ export function resolveOpportunities(S: Sim) {
           mood(second, 'stress', 10);
           ripple(S, win, second, -9, -11);
           recordDecision(S, win, `Kept the whole ${cr(purse)} from the contract shared with ${second.name}.`, ['self-interest', 'flexible scruples']);
-          emit(S, { category: 'social', kind: 'betrayal', title: 'A partner cheated', text: `${win.name} and ${second.name} agreed to share ${opp.title.toLowerCase()} — then ${win.first} kept the entire ${cr(purse)}.`, actors: [win.id, second.id], importance: 3, effects: `${second.first} is owed ${cr(owed)}; ${win.first}’s reputation −7.` });
+          emit(S, { category: 'social', kind: 'betrayal', title: 'A partner cheated', text: `${win.name} and ${second.name} agreed to share ${lc(opp.title)} — then ${win.first} kept the entire ${cr(purse)}.`, actors: [win.id, second.id], importance: 3, effects: `${second.first} is owed ${cr(owed)}; ${win.first}’s reputation −7.` });
         } else {
           win.wealth += purse - owed;
           second.wealth += owed;
           win.record.promisesKept++;
           bump(S, win, second, { aff: 9, tA: 6, tB: 8, kind: 'coop' });
           for (const p of [win, second]) mood(p, 'satisfaction', 5);
-          emit(S, { category: 'economic', kind: 'deal', title: 'A deal well made', text: `${win.name} and ${second.name} negotiated a joint bid for ${opp.title.toLowerCase()}, splitting ${cr(purse)} ${Math.round(share * 100)}/${Math.round((1 - share) * 100)}.`, actors: [win.id, second.id], importance: 2, effects: 'Trust between them grows.' });
+          emit(S, { category: 'economic', kind: 'deal', title: 'A deal well made', text: `${win.name} and ${second.name} negotiated a joint bid for ${lc(opp.title)}, splitting ${cr(purse)} ${Math.round(share * 100)}/${Math.round((1 - share) * 100)}.`, actors: [win.id, second.id], importance: 2, effects: 'Trust between them grows.' });
         }
       } else {
         win.wealth += purse;
         win.record.wins++;
         mood(win, 'confidence', 6);
         mood(win, 'happiness', 4);
-        emit(S, { category: 'economic', kind: 'contract', title: 'A contract won', text: `${win.name} secured ${opp.title.toLowerCase()}, worth ${cr(purse)}${second ? `, beating ${second.name} to it` : ''}.`, actors: second ? [win.id, second.id] : [win.id], importance: 2, effects: `Wealth +${cr(purse)}.` });
+        emit(S, { category: 'economic', kind: 'contract', title: 'A contract won', text: `${win.name} secured ${lc(opp.title)}, worth ${cr(purse)}${second ? `, beating ${second.name} to it` : ''}.`, actors: second ? [win.id, second.id] : [win.id], importance: 2, effects: `Wealth +${cr(purse)}.` });
       }
       // The outbid remember it — the ambitious and the anxious most of all.
       for (const { p } of ranked.slice(cooperate ? 2 : 1)) {

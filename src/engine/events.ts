@@ -97,9 +97,13 @@ const CONTRACTS = ['The contract to re-roof the Assembly Hall', 'The supply cont
 const GRANTS = ['The Athenaeum scholarship', 'A travelling fellowship', 'The Founders’ bursary'];
 const POSTS = ['Keeper of the Public Ledger', 'Inspector of Weights and Measures', 'Warden of Linden Park', 'Master of the Assembly Archive', 'Harbourmaster of the River Stair'];
 
-export function addOpportunity(S: Sim, kind: Opportunity['kind'], divine = false, value?: number): Opportunity {
+export function addOpportunity(S: Sim, kindIn: Opportunity['kind'], divine = false, value?: number): Opportunity {
+  let kind = kindIn;
   const { w, rng } = S;
-  const title = rng.pick(kind === 'contract' ? CONTRACTS : kind === 'grant' ? GRANTS : POSTS);
+  const held = new Set(S.alive.map((p) => p.job?.title.replace(/^(Senior|Head|Chief|Master) /, '')));
+  const free = POSTS.filter((t) => !held.has(t) && !w.opportunities.some((o) => o.title === t));
+  if (kind === 'post' && !free.length) kind = 'grant';
+  const title = rng.pick(kind === 'contract' ? CONTRACTS : kind === 'grant' ? GRANTS : free);
   const opp: Opportunity = { id: w.nextId++, kind, title, value: Math.round(value ?? (kind === 'contract' ? S.need * rng.range(12, 40) : 0)), createdDay: w.day, expiresDay: w.day + rng.int(5, 9), divine };
   w.opportunities.push(opp);
   emit(S, {
@@ -157,7 +161,7 @@ export function festival(S: Sim, name?: string, divine = false) {
     category: cat(divine, 'social'),
     kind: 'celebration',
     title: 'Community celebration',
-    text: `All of ${w.name} gathered in Founders’ Square for ${title}.${met ? ` ${met} new acquaintances were made.` : ''}`,
+    text: `All of ${w.name} gathered in Founders’ Square for ${title}.${met ? ` ${met} new ${met === 1 ? 'acquaintance was' : 'acquaintances were'} made.` : ''}`,
     importance: 2,
     effects: 'Happiness +4, loneliness −10, stress −5 for everyone.',
   });
@@ -322,14 +326,14 @@ function personalFortunes(S: Sim) {
   for (const p of [...S.alive]) {
     if (!p.alive) continue;
     const roll = rng.next();
-    if (roll < 0.004) {
+    if (roll < 0.002) {
       const gain = Math.round(Math.min(S.need * rng.range(15, 50), e.bank * 0.1));
       if (gain < S.need * 5) continue;
       e.bank -= gain;
       p.wealth += gain;
       mood(p, 'happiness', 9);
       emit(S, { category: 'personal', kind: 'windfall', title: 'Unexpected fortune', text: `${p.name} ${rng.pick(['has inherited', 'was left', 'has come into'])} ${cr(gain)} ${rng.pick(['from a distant relative', 'from a long-forgotten investment', 'under the will of an old employer'])}.`, actors: [p.id], importance: 2, effects: `Wealth +${cr(gain)}.` });
-    } else if (roll < 0.009) {
+    } else if (roll < 0.0045) {
       const cost = Math.round(Math.min(p.wealth * 0.3, S.need * rng.range(8, 30)));
       if (cost < S.need * 3) continue;
       const kind = rng.pick(['roof', 'illness', 'theft'] as const);
@@ -342,7 +346,7 @@ function personalFortunes(S: Sim) {
       mood(p, 'happiness', -6);
       const what = kind === 'roof' ? `paid ${cr(cost)} for urgent repairs after a storm` : kind === 'illness' ? `spent ${cr(cost)} on treatment for a sudden illness` : `was robbed of ${cr(cost)} on the eastern road`;
       emit(S, { category: 'personal', kind: 'loss', title: 'Financial loss', text: `${p.name} ${what}.`, actors: [p.id], importance: 2, effects: `Wealth −${cr(cost)}; stress up.` });
-    } else if (roll < 0.012 && !p.job) {
+    } else if (roll < 0.009 && !p.job) {
       // A proprietor who thinks well of them makes room.
       const offers = (S.byPerson.get(p.id) ?? [])
         .filter((r) => r.affinity > 25)
