@@ -2,10 +2,11 @@ import { BASE_NEED, clamp, makeSim, totalMoney, tr } from './core';
 import { BACKGROUNDS, BUSINESS_NAMES, FIRST_F, FIRST_M, FIRST_N, LAST, LOCATIONS, MOTTOS, OCCUPATIONS, PUBLIC_TITLES, TEMPERAMENTS, TOWN_A, TOWN_B, TRAIT_PHRASES, type OccupationDef } from './data';
 import { chooseLongGoal, chooseShortGoal } from './goals';
 import { ensureRel } from './relationships';
+import { createInner } from './inner';
 import { RNG, hashSeed } from './rng';
 import { TRAIT_KEYS, type Business, type Person, type Sector, type TraitKey, type Traits, type World } from './types';
 
-export const WORLD_VERSION = 4;
+export const WORLD_VERSION = 5;
 
 export function wageFor(skill: number, grade: number): number {
   return BASE_NEED * (0.92 + skill * 0.009) * (1 + 0.12 * (grade - 1));
@@ -18,6 +19,8 @@ export interface PersonSpec {
   temperament?: string;
   wealth?: number;
   gender?: 'f' | 'm' | 'n';
+  /** Fix particular traits (0–100); the rest are drawn as usual. */
+  traits?: Partial<Traits>;
 }
 
 function writeBio(p: Person): string {
@@ -60,6 +63,7 @@ export function createPerson(w: World, rng: RNG, spec: PersonSpec = {}): Person 
   for (const k of TRAIT_KEYS) {
     traits[k] = Math.round(clamp(50 + rng.gauss() * 15 + (temperament.bias[k] ?? 0), 3, 97));
   }
+  if (spec.traits) for (const k of TRAIT_KEYS) if (spec.traits[k] !== undefined) traits[k] = Math.round(clamp(spec.traits[k]!, 3, 97));
   const age = spec.age ?? Math.round(clamp(19 + Math.abs(rng.gauss()) * 16 + rng.range(0, 12), 19, 74));
   const occ: OccupationDef = OCCUPATIONS.find((o) => o.title === spec.occupation) ?? rng.pick(OCCUPATIONS);
   const skill = Math.round(clamp(22 + Math.min(age, 55) * 0.42 + traits.intelligence * 0.25 + traits.conscientiousness * 0.14 + occ.tier + rng.gauss() * 7, 8, 95));
@@ -115,6 +119,10 @@ export function createPerson(w: World, rng: RNG, spec: PersonSpec = {}): Person 
     happinessHistory: [],
     hue: rng.int(0, 359),
     sigil: rng.int(0, 1e6),
+    memories: [],
+    inner: createInner(w.seed, id, traits),
+    griefs: [],
+    recent: [],
   };
   p.bio = writeBio(p);
   w.people[id] = p;
@@ -225,6 +233,7 @@ export function createWorld(seed: string): World {
       pledge: 'order',
       approval: 55,
       terms: [],
+      graft: 0,
     },
     promises: [],
     opportunities: [],
@@ -232,6 +241,10 @@ export function createWorld(seed: string): World {
     history: [],
     lastFestivalDay: 0,
     interventions: 0,
+    news: [],
+    circles: [],
+    chronicle: [],
+    marks: { day: 0 },
   };
 
   // --- Forty individuals -------------------------------------------------

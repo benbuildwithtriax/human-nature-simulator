@@ -1,7 +1,9 @@
-import { clamp, emit, mood, ownsBusiness, tr, type Sim } from './core';
+import { clamp, cr, emit, mood, ownsBusiness, recordDecision, tr, type Sim } from './core';
 import { PLEDGE_LABEL } from './data';
-import { bump, ensureRel } from './relationships';
-import type { Person, Pledge } from './types';
+import { dr } from './inner';
+import { remember } from './memory';
+import { avgTrust, bump, ensureRel } from './relationships';
+import type { Circle, Person, Pledge, World } from './types';
 
 export const TERM = 60;
 const CAMPAIGN = 10;
@@ -36,7 +38,14 @@ function support(S: Sim, voter: Person, cand: Person, pledge: Pledge, endorsemen
   const r = S.w.rels[voter.id < cand.id ? `${voter.id}|${cand.id}` : `${cand.id}|${voter.id}`];
   const days = voter.wealth / S.need;
   const align = pledge === 'welfare' ? (days < 25 || !voter.job ? 1 : tr(voter, 'empathy') - 0.5) : pledge === 'growth' ? (ownsBusiness(S.w, voter) || days > 90 ? 1 : tr(voter, 'ambition') - 0.5) : tr(voter, 'conscientiousness') + tr(voter, 'neuroticism') - 0.9;
-  return ((r?.affinity ?? 0) / 100) * 1.3 + ((cand.reputation - 50) / 50) * 0.8 + (cand.influence / 100) * 0.5 + align * 0.6 + endorsements * 0.12 + S.rng.range(-0.25, 0.25);
+  // People tend to vote with their circle — the more so the closer they are to whoever leads it.
+  let loyalty = 0;
+  const circle = S.w.circles.find((c) => c.backs === cand.id && c.members.includes(voter.id));
+  if (circle) {
+    const lr = S.w.rels[voter.id < circle.leaderId ? `${voter.id}|${circle.leaderId}` : `${circle.leaderId}|${voter.id}`];
+    loyalty = voter.id === circle.leaderId ? 0.6 : 0.45 * clamp((lr?.affinity ?? 20) / 60, 0.3, 1);
+  }
+  return ((r?.affinity ?? 0) / 100) * 1.3 + ((cand.reputation - 50) / 50) * 0.8 + (cand.influence / 100) * 0.5 + align * 0.6 + endorsements * 0.12 + loyalty + S.rng.range(-0.25, 0.25);
 }
 
 export function installLeader(S: Sim, p: Person, pledge: Pledge, how: string) {
@@ -52,6 +61,7 @@ export function installLeader(S: Sim, p: Person, pledge: Pledge, how: string) {
   if (last && !last.to) last.to = w.day;
   pol.leaderId = p.id;
   pol.leaderSince = w.day;
+  pol.graft = 0;
   pol.terms.push({ leaderId: p.id, from: w.day, pledge });
   p.office = 'Steward';
   mood(p, 'confidence', 14);
@@ -80,6 +90,7 @@ export function holdElection(S: Sim, snap = false) {
   const incumbent = pol.leaderId === win.id;
   const result = ranked.map((x) => `${w.people[x.c.id].name} ${x.votes}`).join(' · ');
   installLeader(S, win, ranked[0].c.pledge, 'election');
+  remember(S, win, 'achievement', null, `${incumbent ? 'Returned' : 'Elected'} Steward of ${w.name}.`, 80);
   emit(S, {
     category: 'political',
     kind: 'election',
@@ -95,11 +106,13 @@ export function holdElection(S: Sim, snap = false) {
     mood(loser, 'confidence', -7);
     mood(loser, 'happiness', -5);
     loser.record.losses++;
+    remember(S, loser, 'humiliation', win, `Lost the election for Steward to ${win.name}, in front of everyone.`, 38);
     bump(S, loser, win, { aff: -4 - tr(loser, 'neuroticism') * 6 + tr(loser, 'agreeableness') * 4 });
   }
   applyPolicy(S, ranked[0].c.pledge, win);
   pol.candidates = [];
   pol.campaignOpen = false;
+  for (const c of w.circles) delete c.backs;
   pol.nextElectionDay = w.day + TERM;
   pol.approval = 58;
 }
@@ -154,8 +167,40 @@ export function runPolitics(S: Sim) {
   const target = clamp(22 + leader.reputation * 0.35 + (feeling / n) * 0.5 + (mis / n - 50) * 0.9 - (w.economy.austerity ? 12 : 0));
   pol.approval += (target - pol.approval) * 0.08;
 
+  if (w.day % 5 === 0 || !w.circles.length) updateCircles(S);
+
+  // Power works on those who hold it. The longer in the chair, the more it is theirs to keep —
+  // and, for those without firm scruples, the more the public purse looks like their own.
+  const tenure = w.day - pol.leaderSince;
+  if (tenure > 15) {
+    leader.inner.drives.control = Math.min(97, leader.inner.drives.control + 0.06);
+    const temptation = 0.012 * Math.pow(1 - tr(leader, 'honesty'), 2) * (1 + Math.max(0, dr(leader, 'control'))) * (1 - leader.inner.drives.principle / 100) * 2;
+    if (w.economy.treasury > S.need * 200 && rng.chance(temptation)) {
+      const take = Math.round(Math.min(w.economy.treasury * 0.04, S.need * 40));
+      w.economy.treasury -= take;
+      leader.wealth += take;
+      leader.record.secrets += 3;
+      pol.graft += take;
+      recordDecision(S, leader, `Quietly diverted ${cr(take)} from the public purse.`, ['long tenure', 'few scruples', 'the habit of power']);
+    }
+  }
+
   const until = pol.nextElectionDay - w.day;
   if (until === CAMPAIGN && !pol.campaignOpen) openCampaign(S);
+
+  // Four days out, circles that have not been courted make up their own minds.
+  if (pol.campaignOpen && until === 4) {
+    for (const c of w.circles) {
+      if (c.backs || pol.candidates.some((x) => x.id === c.leaderId)) continue;
+      const lead = w.people[c.leaderId];
+      if (!lead?.alive) continue;
+      const ranked = pol.candidates.map((x) => ({ x, s: support(S, lead, w.people[x.id], x.pledge, x.endorsements.length) })).sort((a, b) => b.s - a.s);
+      if (!ranked.length || ranked[0].s < 0.35) continue;
+      c.backs = ranked[0].x.id;
+      if (!ranked[0].x.endorsements.includes(lead.id)) ranked[0].x.endorsements.push(lead.id);
+      if (c.members.length >= 5) emit(S, { category: 'political', kind: 'endorsement', title: 'A circle declares', text: `${lead.name} and a circle of ${c.members.length} have come out for ${w.people[c.backs].name}.`, actors: [lead.id, c.backs], importance: 1 });
+    }
+  }
 
   // Alliances: a trailing candidate may stand down for a friend.
   if (pol.campaignOpen && until > 1 && until < CAMPAIGN - 2 && pol.candidates.length > 2 && rng.chance(0.14)) {
@@ -196,6 +241,8 @@ export function runPolitics(S: Sim) {
       const pledge = pledgeFor(challenger);
       installLeader(S, challenger, pledge, 'dispute');
       leader.reputation = clamp(leader.reputation - 5);
+      remember(S, leader, 'humiliation', challenger, `Deposed as Steward by ${challenger.name} before the council.`, 76);
+      remember(S, challenger, 'achievement', null, `Deposed ${leader.name} and took the Steward’s chair.`, 78);
       emit(S, {
         category: 'political',
         kind: 'dispute',
@@ -210,6 +257,7 @@ export function runPolitics(S: Sim) {
     } else {
       pol.approval += 4;
       mood(challenger, 'confidence', -6);
+      remember(S, challenger, 'humiliation', leader, `Challenged Steward ${leader.name} before the council, and lost.`, 46);
       emit(S, { category: 'political', kind: 'dispute', title: 'Leadership dispute', text: `${challenger.name} challenged Steward ${leader.name} before the council, and lost ${forChallenger} votes to ${9 - forChallenger}. The two are now openly at odds.`, actors: [challenger.id, leader.id], importance: 2, effects: 'Relations between them sour.' });
     }
     return;
@@ -221,4 +269,113 @@ export function runPolitics(S: Sim) {
     else if (w.economy.phase === 'recession' && pol.pledge === 'order' && tr(leader, 'empathy') > 0.58) applyPolicy(S, 'welfare', leader);
     else if (w.economy.phase === 'boom' && pol.pledge === 'welfare' && tr(leader, 'ambition') > 0.6) applyPolicy(S, 'growth', leader);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Social circles and the sources of power
+// ---------------------------------------------------------------------------
+
+/**
+ * Find the circles the society has sorted itself into. Nobody is assigned to one: a circle is a
+ * group of three or more joined by ties in which each person counts the other among their closest
+ * few friends, and trusts them. Reading only mutual closest-friend ties keeps circles small and
+ * distinct even in a town where most people are on good terms with most others.
+ */
+export function updateCircles(S: Sim) {
+  const { w } = S;
+  const closest = (k: number) => {
+    const top = new Map<string, Set<string>>();
+    for (const p of S.alive) {
+      const mine = (S.byPerson.get(p.id) ?? [])
+        .filter((r) => r.affinity >= 42 && avgTrust(r) >= 50)
+        .sort((x, y) => y.affinity - x.affinity || (x.a + x.b < y.a + y.b ? -1 : 1))
+        .slice(0, k)
+        .map((r) => (r.a === p.id ? r.b : r.a));
+      top.set(p.id, new Set(mine));
+    }
+    return top;
+  };
+  const groupsOf = (ids: string[], top: Map<string, Set<string>>) => {
+    const inSet = new Set(ids);
+    const seen = new Set<string>();
+    const out: string[][] = [];
+    for (const id of ids) {
+      if (seen.has(id)) continue;
+      const group: string[] = [];
+      const stack = [id];
+      seen.add(id);
+      while (stack.length) {
+        const x = stack.pop()!;
+        group.push(x);
+        for (const o of top.get(x) ?? []) if (inSet.has(o) && !seen.has(o) && top.get(o)?.has(x)) (seen.add(o), stack.push(o));
+      }
+      out.push(group);
+    }
+    return out;
+  };
+  const top3 = closest(3);
+  const top2 = closest(2);
+  const groups: string[][] = [];
+  // A sprawling group is really several: split it on its tightest ties.
+  for (const g of groupsOf(S.alive.map((p) => p.id), top3)) groups.push(...(g.length > 8 ? groupsOf(g, top2) : [g]));
+  const prev = new Map(w.circles.map((c) => [c.leaderId, c]));
+  const next: Circle[] = [];
+  for (const ids of groups) {
+    if (ids.length < 3) continue;
+    const members = ids.map((id) => w.people[id]);
+    const leader = [...members].sort((x, y) => y.influence - x.influence || (x.id < y.id ? -1 : 1))[0];
+    const was = prev.get(leader.id);
+    next.push({ id: leader.id, leaderId: leader.id, members: ids, ...(was?.backs ? { backs: was.backs } : {}) });
+  }
+  next.sort((x, y) => y.members.length - x.members.length);
+  w.circles = next;
+}
+
+export function circleOf(w: World, id: string): Circle | undefined {
+  return w.circles.find((c) => c.members.includes(id));
+}
+
+/** Where a person's influence comes from. The total is the target their influence moves toward. */
+export interface Power {
+  reputation: number;
+  wealth: number;
+  connections: number;
+  charisma: number;
+  office: number;
+  enterprise: number;
+  circle: number;
+  total: number;
+}
+
+export function powerOf(w: World, p: Person, wealthRank: number, reach: number): Power {
+  const firm = ownsBusiness(w, p);
+  const c = circleOf(w, p.id);
+  const parts = {
+    reputation: p.reputation * 0.38,
+    wealth: wealthRank * 22,
+    connections: Math.min(reach, 14) * 1.5,
+    charisma: tr(p, 'extraversion') * 11 + tr(p, 'assertiveness') * 6,
+    office: p.office ? 16 : 0,
+    enterprise: firm ? 5 + firm.employeeIds.length * 0.8 : 0,
+    circle: c ? (c.leaderId === p.id ? Math.min(c.members.length - 1, 10) * 1.1 : 1.5) : 0,
+  };
+  return { ...parts, total: clamp(parts.reputation + parts.wealth + parts.connections + parts.charisma + parts.office + parts.enterprise + parts.circle - 11) };
+}
+
+/** Power breakdown computed on demand (for the interface). */
+export function powerFor(w: World, p: Person): Power {
+  let poorer = 0;
+  let n = 0;
+  for (const id of w.roster) {
+    const o = w.people[id];
+    if (!o.alive || o.id === p.id) continue;
+    n++;
+    if (o.wealth < p.wealth) poorer++;
+  }
+  let reach = 0;
+  for (const key in w.rels) {
+    const r = w.rels[key];
+    if ((r.a === p.id || r.b === p.id) && r.affinity > 15 && avgTrust(r) > 40 && w.people[r.a].alive && w.people[r.b].alive) reach++;
+  }
+  return powerOf(w, p, n ? poorer / n : 0.5, reach);
 }

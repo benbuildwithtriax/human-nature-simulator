@@ -1,4 +1,8 @@
-import { clamp, lerp, ownsBusiness, tr, type Sim } from './core';
+import { clamp, lerp, tr, type Sim } from './core';
+import { powerOf } from './politics';
+import { dr } from './inner';
+import { activeGrief, griefLoad } from './loss';
+import { resentment } from './memory';
 import { avgTrust } from './relationships';
 
 /** Step 1 of the day: each person's inner weather drifts toward what their life now warrants. */
@@ -24,16 +28,23 @@ export function updatePsychology(S: Sim) {
     const m = p.mood;
     const neuro = tr(p, 'neuroticism');
 
-    const tLonely = 78 - Math.min(friends, 6) * 7 - partner * 24 - kin * 5 + (tr(p, 'extraversion') - 0.5) * 34;
+    // What is being carried: unresolved grief, and old wrongs not let go.
+    const grief = griefLoad(p) * 100;
+    const g = grief ? activeGrief(p) : undefined;
+    const waiting = g && g.hope > 25 ? 1 : 0;
+    const bitter = resentment(p);
+    const belong = dr(p, 'belonging');
+
+    const tLonely = 78 - Math.min(friends, 6) * 7 - partner * 24 - kin * 5 + (tr(p, 'extraversion') - 0.5) * 34 + belong * 6 + grief * (g && /wife|husband|spouse|sweetheart|dearest/.test(g.role) ? 0.3 : 0.12);
     const tStress =
-      20 + neuro * 42 + (p.hardship > 0 ? 28 : 0) + (p.job ? 0 : 13) + (1 - security) * 13 + enemies * 5 + phaseStress - tr(p, 'conscientiousness') * 5 - partner * 4 - kin * 4 + (p.office ? 6 : 0);
+      20 + neuro * 42 + (p.hardship > 0 ? 28 : 0) + (p.job ? 0 : 13) + (1 - security) * 20 + enemies * 5 + phaseStress - tr(p, 'conscientiousness') * 5 - partner * 4 - kin * 4 + (p.office ? 6 : 0) + grief * (waiting ? 0.3 : 0.18) + bitter * 9;
     // Envy: the ambitious measure themselves against their neighbours.
-    const envy = tr(p, 'ambition') * 12 * (1 - (rank.get(p.id) ?? 0.5));
+    const envy = (tr(p, 'ambition') * 9 + Math.max(0, dr(p, 'envy')) * 8) * (1 - (rank.get(p.id) ?? 0.5));
     const tHappy =
-      28 + security * 13 + Math.min(friends, 6) * 1.8 + partner * 7 - (m.stress - 40) * 0.42 - (m.loneliness - 40) * 0.22 + (p.reputation - 50) * 0.12 + tr(p, 'agreeableness') * 4 - neuro * 9 - envy + (p.job ? 3 : -6) - enemies * 2.5 - (p.hardship > 0 ? 8 : 0) + (m.satisfaction - 50) * 0.12;
+      28 + security * 13 + Math.min(friends, 6) * 1.8 + partner * 7 - (m.stress - 40) * 0.42 - (m.loneliness - 40) * 0.22 + (p.reputation - 50) * 0.12 + tr(p, 'agreeableness') * 4 - neuro * 9 - envy + (p.job ? 3 : -6) - enemies * 2.5 - (p.hardship > 0 ? 8 : 0) + (m.satisfaction - 50) * 0.12 - grief * 0.3 - bitter * 5;
     const tConf = 38 + tr(p, 'assertiveness') * 20 + (p.reputation - 50) * 0.3 + security * 10 - neuro * 14 + (p.job ? 4 : -6) + Math.min(p.record.wins - p.record.losses, 6) * 1.2;
     const tSat = 30 + (p.goals.long.progress * 0.6 + p.goals.short.progress * 0.4) * 0.28 + security * 10 + (p.job ? 8 : 0) + m.happiness * 0.18;
-    const tMot = 38 + tr(p, 'ambition') * 30 + tr(p, 'conscientiousness') * 14 + m.confidence * 0.1 - (m.stress > 75 ? 15 : 0) - (p.record.daysUnemployed > 20 ? 8 : 0);
+    const tMot = 38 + tr(p, 'ambition') * 30 + tr(p, 'conscientiousness') * 14 + m.confidence * 0.1 - (m.stress > 75 ? 15 : 0) - (p.record.daysUnemployed > 20 ? 8 : 0) - grief * (g?.style === 'work' ? 0.05 : 0.2);
 
     const jitter = () => rng.gauss() * (0.6 + neuro * 1.6);
     m.loneliness = clamp(lerp(m.loneliness, tLonely, 0.07) + jitter());
@@ -58,8 +69,7 @@ export function updateReputations(S: Sim) {
     const rels = S.byPerson.get(p.id) ?? [];
     let reach = 0;
     for (const r of rels) if (r.affinity > 15 && avgTrust(r) > 40) reach++;
-    const target =
-      p.reputation * 0.38 + (rank.get(p.id) ?? 0.5) * 22 + Math.min(reach, 14) * 1.5 + tr(p, 'extraversion') * 11 + tr(p, 'assertiveness') * 6 + (p.office ? 16 : 0) + (ownsBusiness(w, p) ? 5 : 0) - 11;
-    p.influence = clamp(lerp(p.influence, target, 0.15));
+    // Influence follows from standing, money, connections, presence, office, enterprise and a circle's backing.
+    p.influence = clamp(lerp(p.influence, powerOf(w, p, rank.get(p.id) ?? 0.5, reach).total, 0.15));
   }
 }

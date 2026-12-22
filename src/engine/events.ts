@@ -3,8 +3,10 @@ import { SEASON, SEASONS, YEAR, aliveBusinesses, clamp, cr, emit, leaveJob, mood
 import { ownerGone } from './economy';
 import { assignHome, createPerson, hire, type PersonSpec } from './generator';
 import { chooseLongGoal, chooseShortGoal } from './goals';
+import { GRIEF_STYLE_TEXT, bereave, closestHeir } from './loss';
+import { remember } from './memory';
 import { bump, detachPerson } from './relationships';
-import type { EconomicPhase, EventCategory, Opportunity, Person } from './types';
+import type { EconomicPhase, EventCategory, LossCause, Opportunity, Person, Trace } from './types';
 
 const cat = (divine: boolean, c: EventCategory): EventCategory => (divine ? 'divine' : c);
 
@@ -174,6 +176,7 @@ export function scandal(S: Sim, p: Person, divine = false) {
   const hit = clamp(8 + p.record.secrets * 3, 8, 30);
   p.reputation = clamp(p.reputation - hit);
   p.record.secrets = 0;
+  remember(S, p, 'humiliation', null, 'Exposed in a public scandal; the whole town knew.', 80);
   mood(p, 'stress', 18);
   mood(p, 'happiness', -12);
   mood(p, 'confidence', -12);
@@ -183,6 +186,12 @@ export function scandal(S: Sim, p: Person, divine = false) {
     else r.trustAB = clamp(r.trustAB - 8);
   }
   if (p.office) S.w.politics.approval = clamp(S.w.politics.approval - 22);
+  const graft = p.office ? S.w.politics.graft : 0;
+  if (graft > 0) {
+    S.w.politics.graft = 0;
+    S.w.politics.approval = clamp(S.w.politics.approval - 15);
+    emit(S, { category: 'political', kind: 'graft', title: 'Public money missing', text: `The scandal has a second act: ${cr(graft)} is missing from the public purse, and the trail leads to Steward ${p.name}.`, actors: [p.id], importance: 3, effects: 'Approval −15; a challenge is now likely.' });
+  }
   emit(S, {
     category: cat(divine, 'social'),
     kind: 'scandal',
@@ -232,9 +241,11 @@ export function fire(S: Sim, divine = false) {
   const owner = w.people[b.ownerIds[0]];
   mood(owner, 'stress', 20);
   mood(owner, 'happiness', -12);
+  remember(S, owner, 'loss', null, `Fire gutted ${b.name}.`, 62);
   const helpers = S.alive.filter((p) => p.id !== owner.id && tr(p, 'empathy') > 0.62).slice(0, 5);
   for (const h of helpers) {
     bump(S, h, owner, { aff: 6, tB: 6, kind: 'coop' });
+    remember(S, owner, 'help', h, `${h.name} turned out to help after the fire at ${b.name}.`, 52);
     h.reputation = clamp(h.reputation + 1.5);
     h.record.helped++;
   }
@@ -274,20 +285,51 @@ export function arrive(S: Sim, spec: PersonSpec = {}, divine = false): Person {
   return p;
 }
 
-export function removePerson(S: Sim, p: Person, mode: 'left' | 'died' | 'removed', text: string, divine = false) {
+export type Removal = 'left' | 'died' | 'vanished' | 'erased';
+
+const CAUSE: Record<Removal, LossCause> = { left: 'departure', died: 'death', vanished: 'disappearance', erased: 'absence' };
+
+/**
+ * Take someone out of the living world. The four ways are not equivalent:
+ *
+ *  died      known to all; the estate passes to a spouse or closest companion; survivors mourn.
+ *  vanished  nobody knows why; the estate is held in trust at the Bank; survivors worry, search,
+ *            speculate, and only slowly give up hope.
+ *  erased    the observer's hand: the person is gone and their money with them, but every record
+ *            and every memory of them remains, and those who loved them feel the absence.
+ *  left      an ordinary departure; they take their savings with them.
+ *
+ * In every case relationships and history are kept — it is the survivors' memory of the bond that
+ * makes a reaction possible. (For removal of the records themselves see `obliterate`.)
+ */
+export function removePerson(S: Sim, p: Person, mode: Removal, text: string, divine = false) {
   const { w } = S;
   if (!p.alive) return;
+  // Everything that depends on the bonds as they stood must be read before any cleanup.
+  const heir = mode === 'died' ? closestHeir(S, p) : null;
+  const loss = bereave(S, p, CAUSE[mode]);
+
   p.alive = false;
   p.departedDay = w.day;
   p.departedWhy = mode;
-  const partner = p.partnerId ? w.people[p.partnerId] : null;
-  const mourners = (S.byPerson.get(p.id) ?? []).filter((r) => r.affinity >= 30).map((r) => w.people[r.a === p.id ? r.b : r.a]);
+  p.recent = [];
+  for (const d of p.decisions.slice(0, -3)) delete d.trace;
   ownerGone(S, p);
   leaveJob(w, p);
   detachPerson(w, p.id);
+  let estate = '';
   if (mode === 'died') {
-    if (partner?.alive) partner.wealth += p.wealth;
-    else w.economy.treasury += p.wealth;
+    if (heir) {
+      heir.wealth += p.wealth;
+      estate = p.wealth > S.need * 10 ? ` ${heir.first} inherits ${cr(p.wealth)}.` : '';
+      if (p.wealth > S.need * 10) heir.timeline.push({ day: w.day, text: `Inherited ${cr(p.wealth)} from ${p.name}.`, category: 'personal', importance: 2 });
+    } else {
+      w.economy.treasury += p.wealth;
+      estate = p.wealth > S.need * 10 ? ` With no heir, ${cr(p.wealth)} passes to the public purse.` : '';
+    }
+  } else if (mode === 'vanished') {
+    w.economy.bank += p.wealth;
+    estate = p.wealth > S.need * 10 ? ` ${cr(p.wealth)} is held in trust at the Commons Bank.` : '';
   } else w.economy.supply -= p.wealth;
   p.partnerId = null;
   w.promises = w.promises.filter((x) => x.from !== p.id && x.to !== p.id);
@@ -299,24 +341,120 @@ export function removePerson(S: Sim, p: Person, mode: 'left' | 'died' | 'removed
       id,
       list.filter((r) => r.a !== p.id && r.b !== p.id),
     );
-  for (const m of mourners) {
-    mood(m, 'happiness', mode === 'died' ? -9 : -5);
-    mood(m, 'loneliness', 8);
-  }
-  if (partner?.alive) {
-    mood(partner, 'happiness', -20);
-    mood(partner, 'loneliness', 30);
-  }
   p.timeline.push({ day: w.day, text, category: divine ? 'divine' : 'personal', importance: 3 });
+
+  const hard = loss.grieving.filter((x) => x.g.intensity >= 30);
+  const names = hard.slice(0, 3).map((x) => `${x.p.first} (${x.g.role})`);
+  const effects =
+    (loss.grieving.length ? `${loss.grieving.length} ${loss.grieving.length === 1 ? 'person feels' : 'people feel'} the loss${names.length ? ` — hardest hit: ${names.join(', ')}` : ''}.` : 'Few seem to notice.') +
+    (loss.relieved.length ? ` ${loss.relieved.length} ${loss.relieved.length === 1 ? 'feels' : 'feel'} something closer to relief.` : '') +
+    estate;
   emit(S, {
     category: cat(divine, 'social'),
-    kind: mode === 'died' ? 'death' : 'departure',
-    title: mode === 'died' ? 'A death' : mode === 'left' ? 'A departure' : 'Removed from the world',
+    kind: mode === 'died' ? 'death' : mode === 'vanished' ? 'disappearance' : mode === 'erased' ? 'erasure' : 'departure',
+    title: mode === 'died' ? 'A death' : mode === 'vanished' ? 'A disappearance' : mode === 'left' ? 'A departure' : 'Removed from the world',
     text,
-    actors: [p.id, ...mourners.slice(0, 4).map((m) => m.id)],
+    actors: [p.id, ...loss.grieving.slice(0, 4).map((x) => x.p.id)],
     importance: 3,
-    effects: mourners.length ? `${mourners.length} friends grieve.` : 'Few seem to notice.',
+    effects,
   });
+  // Those hit hardest are news in their own right.
+  for (const { p: o, g } of loss.grieving.slice(0, 2)) {
+    if (g.intensity < 45) continue;
+    emit(S, {
+      category: 'personal',
+      kind: 'grief',
+      title: mode === 'died' ? 'In mourning' : 'Left behind',
+      text:
+        mode === 'died'
+          ? `${o.name} has lost ${o.gender === 'f' ? 'her' : o.gender === 'm' ? 'his' : 'their'} ${g.role}, ${p.name}, and ${GRIEF_STYLE_TEXT[g.style]}.`
+          : `${o.name} cannot account for the absence of ${o.gender === 'f' ? 'her' : o.gender === 'm' ? 'his' : 'their'} ${g.role}, ${p.name}.`,
+      actors: [o.id],
+      importance: 2,
+      effects: `Grief ${Math.round(g.intensity)} of 100; this will shape what ${o.first} does for weeks.`,
+    });
+  }
+}
+
+/**
+ * Complete erasure: the person is removed and so is every trace that they existed — relationships,
+ * memories, events, entries in other people's histories. Nobody reacts, because for everyone left
+ * there is nothing to react to. The society's aggregate history (the charts) is left as it was.
+ * Returns the number of records amended.
+ */
+export function obliterate(S: Sim, p: Person): number {
+  const { w } = S;
+  let amended = 0;
+  if (p.alive) {
+    ownerGone(S, p);
+    leaveJob(w, p);
+    w.economy.supply -= p.wealth;
+    S.alive = S.alive.filter((x) => x.id !== p.id);
+  }
+  for (const b of Object.values(w.businesses)) {
+    b.ownerIds = b.ownerIds.filter((x) => x !== p.id);
+    b.employeeIds = b.employeeIds.filter((x) => x !== p.id);
+  }
+  for (const key in w.rels) {
+    const r = w.rels[key];
+    if (r.a !== p.id && r.b !== p.id) continue;
+    const o = w.people[r.a === p.id ? r.b : r.a];
+    if (o && o.partnerId === p.id) {
+      o.partnerId = null;
+      o.married = false;
+    }
+    delete w.rels[key];
+    amended++;
+  }
+  const named = (t: string) => t.includes(p.name);
+  // First names are unique within a town, so a reasoning trace that mentions one mentions this person.
+  const word = new RegExp(`(^|[^A-Za-z])${p.first}([^A-Za-z]|$)`);
+  const touches = (t: Trace) => t.targetId === p.id || t.aboutId === p.id || t.factors.some((x) => word.test(x.label)) || t.memories.some((x) => word.test(x.text)) || (t.outcome ? word.test(JSON.stringify(t.outcome)) : false);
+  for (const id of w.roster) {
+    if (id === p.id) continue;
+    const o = w.people[id];
+    for (const t of [...o.recent, ...o.decisions.map((d) => d.trace).filter((t): t is Trace => !!t)]) t.alts = t.alts.filter((x) => x.targetId !== p.id);
+    for (const d of o.decisions) if (d.trace && touches(d.trace)) delete d.trace;
+    const n0 = o.memories.length + o.griefs.length + o.timeline.length + o.decisions.length + o.interactions.length;
+    o.memories = o.memories.filter((m) => m.about !== p.id && !word.test(m.text));
+    o.griefs = o.griefs.filter((g) => g.about !== p.id);
+    o.timeline = o.timeline.filter((t) => !named(t.text));
+    o.decisions = o.decisions.filter((d) => !named(d.text) && d.trace?.targetId !== p.id && d.trace?.aboutId !== p.id);
+    o.interactions = o.interactions.filter((x) => x.withId !== p.id);
+    o.recent = o.recent.filter((t) => !touches(t));
+    amended += n0 - (o.memories.length + o.griefs.length + o.timeline.length + o.decisions.length + o.interactions.length);
+    for (const h of ['short', 'long'] as const) if (o.goals[h].ref === p.id) delete o.goals[h].ref;
+  }
+  const e0 = w.events.length + w.chronicle.length;
+  w.events = w.events.filter((e) => !e.actors.includes(p.id) && !named(e.text));
+  w.chronicle = w.chronicle.filter((e) => !e.actors.includes(p.id) && !named(e.text));
+  amended += e0 - (w.events.length + w.chronicle.length);
+  for (const k in w.marks) if ((w.marks as unknown as Record<string, unknown>)[k] === p.id) delete (w.marks as unknown as Record<string, unknown>)[k];
+  w.promises = w.promises.filter((x) => x.from !== p.id && x.to !== p.id);
+  w.news = w.news.filter((n) => n.about !== p.id && n.other !== p.id);
+  for (const n of w.news) {
+    n.knowers = n.knowers.filter((x) => x !== p.id);
+    n.wave = n.wave.filter((x) => x !== p.id);
+  }
+  w.circles = w.circles.filter((c) => c.leaderId !== p.id);
+  for (const c of w.circles) {
+    c.members = c.members.filter((x) => x !== p.id);
+    if (c.backs === p.id) delete c.backs;
+  }
+  const pol = w.politics;
+  pol.candidates = pol.candidates.filter((c) => c.id !== p.id);
+  for (const c of pol.candidates) c.endorsements = c.endorsements.filter((x) => x !== p.id);
+  pol.terms = pol.terms.filter((t) => t.leaderId !== p.id);
+  if (pol.leaderId === p.id) pol.leaderId = null;
+  w.roster = w.roster.filter((x) => x !== p.id);
+  delete w.people[p.id];
+  S.byPerson.delete(p.id);
+  for (const [id, list] of S.byPerson)
+    S.byPerson.set(
+      id,
+      list.filter((r) => r.a !== p.id && r.b !== p.id),
+    );
+  return amended;
 }
 
 // ---------------------------------------------------------------------------
@@ -361,6 +499,7 @@ function personalFortunes(S: Sim) {
         const owner = w.people[b.ownerIds[0]];
         hire(w, b, p);
         bump(S, p, owner, { aff: 8, tA: 8, kind: 'coop' });
+        remember(S, p, 'help', owner, `${owner.name} made room at ${b.name} out of friendship, when there was no work to be had.`, 58);
         mood(p, 'happiness', 10);
         emit(S, { category: 'personal', kind: 'opportunity', title: 'An unexpected opportunity', text: `${owner.name} has found a place for ${p.name} at ${b.name}, out of friendship.`, actors: [p.id, owner.id], importance: 2, effects: `${p.first} is employed again.` });
       }

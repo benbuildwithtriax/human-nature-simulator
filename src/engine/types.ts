@@ -93,11 +93,122 @@ export interface TimelineEntry {
   importance: 1 | 2 | 3;
 }
 
+export type FactorKind = 'trait' | 'state' | 'money' | 'bond' | 'memory' | 'motive' | 'goal' | 'grief' | 'situation';
+
+/** One term of a decision score, exactly as it entered the calculation. */
+export interface Factor {
+  label: string;
+  kind: FactorKind;
+  /** Signed contribution to the score. */
+  v: number;
+  /** The private drive behind this term, if any. Hidden from the observer until that drive is evident. */
+  d?: DriveKey;
+}
+
+/**
+ * The record of one choice, captured from the decision calculation itself: what was chosen, what it
+ * was weighed against, which terms moved the score, and what actually followed.
+ */
+export interface Trace {
+  day: number;
+  action: string;
+  targetId?: string;
+  aboutId?: string;
+  score: number;
+  /** Probability this option had of being drawn. */
+  p: number;
+  factors: Factor[];
+  alts: { action: string; targetId?: string; score: number; p: number }[];
+  /** Memories that entered the score. */
+  memories: { day: number; text: string; v: number }[];
+  /** Standing with the target when the choice was made. */
+  bond?: { affinity: number; trusts: number; trusted: number };
+  /** Measured change over the day the choice was carried out. */
+  outcome?: { wealth: number; happiness: number; stress: number; reputation: number; affinity?: number; trusts?: number; trusted?: number; notes: string[] };
+}
+
 export interface Decision {
   day: number;
   text: string;
   /** Traits / circumstances that drove the choice. */
   drivers: string[];
+  trace?: Trace;
+}
+
+export type MemoryKind =
+  | 'betrayal'
+  | 'brokenPromise'
+  | 'help'
+  | 'gift'
+  | 'kept'
+  | 'rejection'
+  | 'romance'
+  | 'marriage'
+  | 'conflict'
+  | 'humiliation'
+  | 'achievement'
+  | 'loss'
+  | 'shared'
+  | 'bereavement'
+  | 'relief';
+
+export interface Memory {
+  id: number;
+  day: number;
+  kind: MemoryKind;
+  /** The person this memory concerns, if any. */
+  about: string | null;
+  text: string;
+  /** −1 (bitter) … +1 (cherished). */
+  valence: number;
+  /** How strongly it was felt when it happened, 0–100. Sets how slowly it fades. */
+  intensity: number;
+  /** How readily it comes to mind now, 0–100. Decays; reinforced by repetition and recall. */
+  strength: number;
+  reinforced: number;
+  lastRecall: number;
+  /** A wrong that has been let go: remembered, but no longer held against anyone. */
+  forgiven: boolean;
+}
+
+export const DRIVE_KEYS = ['recognition', 'security', 'control', 'belonging', 'envy', 'fearOfFailure', 'principle'] as const;
+export type DriveKey = (typeof DRIVE_KEYS)[number];
+
+/** Private motivations. Not shown to the observer until behaviour has given them away. */
+export interface Inner {
+  /** Each 0–100; 50 is unremarkable. */
+  drives: Record<DriveKey, number>;
+  /** Accumulated behavioural evidence for each drive. */
+  evidence: Record<DriveKey, number>;
+  /** Day on which a drive became evident, with the act that gave it away. */
+  revealed: Partial<Record<DriveKey, { day: number; by: string }>>;
+}
+
+export type LossCause = 'death' | 'disappearance' | 'absence' | 'departure';
+export type GriefStyle = 'withdraw' | 'seek' | 'work' | 'anger' | 'numb';
+
+export interface Grief {
+  about: string;
+  cause: LossCause;
+  day: number;
+  /** What the lost person was to them, in words ("wife", "close friend", "mentor"). */
+  role: string;
+  /** How much the survivor had invested in the bond, 0–100. */
+  attachment: number;
+  /** The loss came as a release rather than a wound. */
+  relief: boolean;
+  intensity: number;
+  peak: number;
+  style: GriefStyle;
+  /** For a disappearance: how much they still expect a return, 0–100. */
+  hope: number;
+  /** Running measure of comfort received, 0–1. */
+  support: number;
+  comforted: number;
+  searched: number;
+  /** 0 acute · 1 easing · 2 adapted */
+  stage: 0 | 1 | 2;
+  adaptedDay?: number;
 }
 
 export interface InteractionLog {
@@ -155,6 +266,7 @@ export interface Person {
   alive: boolean;
   arrivedDay: number;
   departedDay?: number;
+  /** 'died' · 'vanished' · 'erased' · 'left' */
   departedWhy?: string;
   /** Consecutive days unable to cover the cost of living. */
   hardship: number;
@@ -167,6 +279,12 @@ export interface Person {
   happinessHistory: number[];
   hue: number;
   sigil: number;
+  memories: Memory[];
+  inner: Inner;
+  griefs: Grief[];
+  /** The last few days' choices, with their full reasoning. */
+  recent: Trace[];
+  widowedDay?: number;
 }
 
 export type RelKind =
@@ -208,6 +326,8 @@ export interface Relationship {
   base: number;
   /** Highest affinity ever reached — former friends reconcile more easily. */
   peak: number;
+  /** The bond the two had when one of them was lost. */
+  formerBond?: 'dating' | 'married';
 }
 
 export interface Business {
@@ -280,6 +400,47 @@ export interface Candidate {
   endorsements: string[];
 }
 
+/** A group of people bound by mutual friendship and trust. Recomputed from the network. */
+export interface Circle {
+  /** The leading member's id — stable while they lead. */
+  id: string;
+  leaderId: string;
+  members: string[];
+  /** Candidate this circle has declared for in the current campaign. */
+  backs?: string;
+}
+
+/** Word of something one person did to another, passing from friend to friend. */
+export interface News {
+  id: number;
+  day: number;
+  /** Whose conduct the story is about. */
+  about: string;
+  /** Who it was done to. */
+  other: string;
+  /** −1 a wrong · +1 a kindness */
+  valence: number;
+  /** Size of the shift in feeling at first hand. */
+  weight: number;
+  text: string;
+  knowers: string[];
+  /** Those who heard most recently and may pass it on. */
+  wave: string[];
+  hop: number;
+  announced?: boolean;
+}
+
+export type ChronicleKind = 'politics' | 'economy' | 'enterprise' | 'betrayal' | 'alliance' | 'conflict' | 'bond' | 'figure' | 'wealth' | 'loss' | 'divine';
+
+export interface ChronicleEntry {
+  id: number;
+  day: number;
+  kind: ChronicleKind;
+  title: string;
+  text: string;
+  actors: string[];
+}
+
 export interface Politics {
   leaderId: string | null;
   leaderSince: number;
@@ -291,6 +452,8 @@ export interface Politics {
   pledge: Pledge;
   approval: number;
   terms: { leaderId: string; from: number; to?: number; pledge: Pledge }[];
+  /** Public money quietly diverted by the sitting Steward this term. */
+  graft: number;
 }
 
 export interface Snapshot {
@@ -341,4 +504,9 @@ export interface World {
   history: Snapshot[];
   lastFestivalDay: number;
   interventions: number;
+  news: News[];
+  circles: Circle[];
+  chronicle: ChronicleEntry[];
+  /** Bookkeeping for the chronicler: who held each distinction at the last reckoning. */
+  marks: { richest?: string; influential?: string; gini?: number; firms?: number; day: number };
 }

@@ -6,6 +6,8 @@
 import { BASE_NEED, aliveBusinesses, clamp, cr, emit, learn, leaveJob, lerp, mood, recordDecision, tr, type Sim } from './core';
 import { SECTOR_DEMAND } from './data';
 import { wageFor } from './generator';
+import { remember } from './memory';
+import { spread } from './news';
 import { bump, ensureRel, trustOf } from './relationships';
 import type { Business, EconomicPhase, Person } from './types';
 
@@ -25,6 +27,7 @@ export function closeBusiness(S: Sim, b: Business, why: string) {
   const staff = b.employeeIds.map((id) => w.people[id]);
   for (const p of staff) {
     p.job = null;
+    remember(S, p, 'loss', null, `Lost a position when ${b.name} closed.`, 40);
     mood(p, 'stress', 14);
     mood(p, 'happiness', -8);
   }
@@ -33,6 +36,7 @@ export function closeBusiness(S: Sim, b: Business, why: string) {
   for (const o of owners) {
     o.wealth += b.cash / owners.length;
     o.job = null;
+    remember(S, o, 'loss', null, `${b.name} failed, and the savings staked on it went with it.`, 78);
     o.reputation = clamp(o.reputation - 4);
     mood(o, 'happiness', -14);
     mood(o, 'confidence', -14);
@@ -79,6 +83,7 @@ function layOff(S: Sim, b: Business) {
   if (!out) return;
   leaveJob(w, out);
   bump(S, out, owner, { aff: -8 + tr(owner, 'empathy') * 4, tA: -6 });
+  remember(S, out, 'loss', owner, `Let go from ${b.name} by ${owner.name}.`, 50);
   mood(out, 'stress', 16);
   mood(out, 'happiness', -9);
   mood(out, 'confidence', -8);
@@ -106,6 +111,8 @@ function partnerDynamics(S: Sim, b: Business) {
       bump(S, thief, victim, { aff: -55, tB: -50, kind: 'betrayal' });
       thief.reputation = clamp(thief.reputation - 10);
       thief.record.betrayals++;
+      remember(S, victim, 'betrayal', thief, `${thief.name}, a business partner, took ${cr(take)} from our accounts.`, 92);
+      spread(S, thief, victim, -1, 40, `${thief.name} was caught with a hand in the till at ${b.name}.`);
       mood(victim, 'happiness', -12);
       mood(victim, 'stress', 15);
       b.ownerIds = [victim.id];
@@ -272,7 +279,8 @@ export function runEconomy(S: Sim) {
 
   // 4 — The public purse: salaries, the Steward's stipend, welfare.
   const wasAustere = e.austerity;
-  e.austerity = e.treasury < need * S.alive.length * 1.5;
+  // Once belts are tightened they stay tightened until the purse has properly recovered.
+  e.austerity = e.treasury < need * S.alive.length * (wasAustere ? 3 : 1.5);
   for (const p of S.alive) {
     if (p.job?.employer === 'public') {
       const gross = p.job.wage * e.wageIndex * (e.austerity ? 0.7 : 1);

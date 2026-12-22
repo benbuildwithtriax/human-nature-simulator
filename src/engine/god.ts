@@ -1,7 +1,7 @@
 /** GOD MODE: every way the observer can reach into the world. Each act is written into history. */
 import { aliveBusinesses, clamp, cr, emit, makeSim, mood, type Sim } from './core';
 import { PHASE_LABEL } from './data';
-import { addOpportunity, arrive, epidemic, festival, fire, removePerson, scandal, setPhase } from './events';
+import { addOpportunity, arrive, epidemic, festival, fire, obliterate, removePerson, scandal, setPhase } from './events';
 import type { PersonSpec } from './generator';
 import { becomeCouple } from './interactions';
 import { holdElection, openCampaign } from './politics';
@@ -48,11 +48,35 @@ export function stimulus(w: World, each: number) {
   });
 }
 
-export function banish(w: World, id: string) {
+/** The ways the observer can take someone out of the world. They are deliberately not equivalent. */
+export type RemovalMode = 'death' | 'disappearance' | 'erase' | 'obliterate';
+
+export const REMOVAL_INFO: Record<RemovalMode, { label: string; note: string }> = {
+  death: { label: 'Death', note: 'They die, and everyone knows it. The estate passes to a spouse or closest companion. Those who loved them mourn, and it shapes what they do for weeks.' },
+  disappearance: { label: 'Disappearance', note: 'Gone without explanation. Their money is held in trust. Survivors worry, search and speculate, and only slowly give up hope.' },
+  erase: { label: 'Erasure, records kept', note: 'Removed by your hand, with their money. Every record and memory of them remains, and those close to them feel the absence — but nobody searches.' },
+  obliterate: { label: 'Complete erasure', note: 'Removed along with every trace: relationships, memories, events, entries in other people’s histories. Nobody reacts, because nobody remembers.' },
+};
+
+export function remove(w: World, id: string, mode: RemovalMode) {
   act(w, (S) => {
     const p = w.people[id];
-    if (p?.alive) removePerson(S, p, 'removed', `${p.name} was simply gone one morning — house empty, door ajar. No explanation was ever found.`, true);
+    if (!p) return;
+    if (mode === 'obliterate') {
+      const n = obliterate(S, p);
+      emit(S, { category: 'divine', kind: 'obliteration', title: 'The record is amended', text: `Someone who was here is not, and never was. ${n} records were quietly corrected.`, importance: 3, effects: 'No one remembers; no one reacts.' });
+      return;
+    }
+    if (!p.alive) return;
+    if (mode === 'death') removePerson(S, p, 'died', `${p.name} died suddenly on day ${w.day}, at the age of ${p.age}. No cause was ever established.`, true);
+    else if (mode === 'disappearance') removePerson(S, p, 'vanished', `${p.name} has not been seen since yesterday. The house is as it was left; nobody knows where ${p.first} has gone, or why.`, true);
+    else removePerson(S, p, 'erased', `${p.name} was simply gone one morning — house empty, door ajar. No explanation was ever found.`, true);
   });
+}
+
+/** Kept for callers of the original single removal. */
+export function banish(w: World, id: string) {
+  remove(w, id, 'erase');
 }
 
 export function summon(w: World, spec: PersonSpec): Person {

@@ -193,6 +193,8 @@ const BOOST: Partial<Record<GoalType, Record<string, number>>> = {
   calm: { rest: 0.4, confide: 0.3 },
 };
 
+export const boostsFor = (type: GoalType): Record<string, number> | undefined => BOOST[type];
+
 export function goalBoost(p: Person, action: string): number {
   return (BOOST[p.goals.long.type]?.[action] ?? 0) + (BOOST[p.goals.short.type]?.[action] ?? 0) * 0.8;
 }

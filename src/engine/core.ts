@@ -1,5 +1,5 @@
 import { RNG } from './rng';
-import type { Business, EventCategory, MoodKey, Person, Relationship, SimEvent, TraitKey, World } from './types';
+import type { Business, EventCategory, MoodKey, Person, Relationship, SimEvent, Trace, TraitKey, World } from './types';
 
 export const BASE_NEED = 16;
 export const YEAR = 120;
@@ -23,6 +23,12 @@ export interface Sim {
   need: number;
   /** Opportunity id → people pursuing it today. */
   contenders: Map<number, Person[]>;
+  /** Enterprises trading at the start of the day (for reading the market; resolvers re-check). */
+  firms: Business[];
+  /** Today's reasoning, by person — attached to any decision they record while acting on it. */
+  traces: Map<string, Trace>;
+  /** Titles of today's events, by person involved — becomes the 'what followed' of a trace. */
+  notes: Map<string, string[]>;
 }
 
 export function alivePeople(w: World): Person[] {
@@ -47,7 +53,7 @@ export function makeSim(w: World): Sim {
       lb.push(r);
     }
   }
-  return { w, rng: new RNG(w.rngState), alive, byPerson, need: BASE_NEED * w.economy.priceIndex, contenders: new Map() };
+  return { w, rng: new RNG(w.rngState), alive, byPerson, need: BASE_NEED * w.economy.priceIndex, contenders: new Map(), firms: aliveBusinesses(w), traces: new Map(), notes: new Map() };
 }
 
 export function dateLabel(day: number): string {
@@ -96,6 +102,11 @@ export function emit(
     });
     if (w.events.length > MAX_EVENTS) w.events.splice(0, w.events.length - MAX_EVENTS);
   }
+  for (const id of ev.actors) {
+    const list = S.notes.get(id);
+    if (list) list.push(ev.title);
+    else S.notes.set(id, [ev.title]);
+  }
   if (ev.importance >= 2) {
     for (const id of ev.actors) {
       const p = w.people[id];
@@ -110,9 +121,16 @@ export function emit(
   return ev;
 }
 
+/** How many of a person's most recent significant decisions keep their full reasoning. */
+export const TRACED_DECISIONS = 10;
+
 export function recordDecision(S: Sim, p: Person, text: string, drivers: string[]) {
-  p.decisions.push({ day: S.w.day, text, drivers });
+  // A decision recorded while carrying out today's choice keeps the reasoning behind that choice.
+  const trace = S.traces.get(p.id);
+  p.decisions.push(trace ? { day: S.w.day, text, drivers, trace } : { day: S.w.day, text, drivers });
   if (p.decisions.length > 60) p.decisions.shift();
+  const old = p.decisions.length - 1 - TRACED_DECISIONS;
+  if (old >= 0 && p.decisions[old].trace) delete p.decisions[old].trace;
 }
 
 export function logInteraction(S: Sim, a: Person, b: Person, textA: string, textB: string, tone: 'pos' | 'neg' | 'neu') {

@@ -1,7 +1,10 @@
 /** Resolves a chosen action into consequences: money, mood, trust, reputation, history. */
 import { STARTUP_COST, aliveBusinesses, businessOf, clamp, compat, cr, emit, learn, leaveJob, logInteraction, mood, ownsBusiness, recordDecision, tr, workplaceLocation, type Sim } from './core';
 import { createBusiness, hire, hirePublic, wageFor } from './generator';
+import { comfort, activeGrief, mourn, search } from './loss';
+import { forgive, recall, remember, wariness } from './memory';
 import type { Choice } from './mind';
+import { spread } from './news';
 import { bump, ensureRel, trustOf } from './relationships';
 import type { Person } from './types';
 
@@ -17,17 +20,9 @@ const at = (p: Person, loc: string, activity: string) => {
   p.activity = activity;
 };
 
-/** Word gets around: a victim's friends cool toward whoever wronged them. */
-function ripple(S: Sim, wrongdoer: Person, victim: Person, aff: number, trust: number) {
-  for (const r of S.byPerson.get(victim.id) ?? []) {
-    if (r.affinity < 30) continue;
-    const friend = S.w.people[r.a === victim.id ? r.b : r.a];
-    if (friend.id === wrongdoer.id || !friend.alive) continue;
-    const fr = ensureRel(S, friend, wrongdoer);
-    fr.affinity = clamp(fr.affinity + aff, -100, 100);
-    if (fr.a === friend.id) fr.trustAB = clamp(fr.trustAB + trust);
-    else fr.trustBA = clamp(fr.trustBA + trust);
-  }
+/** Word gets around — one friend at a time, over the following days (see news.ts). */
+function ripple(S: Sim, wrongdoer: Person, victim: Person, aff: number, _trust: number, story: string) {
+  spread(S, wrongdoer, victim, -1, Math.abs(aff) * 4, story);
 }
 
 export function becomeCouple(S: Sim, a: Person, b: Person) {
@@ -38,6 +33,7 @@ export function becomeCouple(S: Sim, a: Person, b: Person) {
   b.partnerId = a.id;
   for (const p of [a, b]) {
     mood(p, 'happiness', 10);
+    remember(S, p, 'romance', p === a ? b : a, `Began courting ${(p === a ? b : a).name}.`, 55);
     mood(p, 'loneliness', -25);
     mood(p, 'confidence', 6);
   }
@@ -52,6 +48,8 @@ export function marry(S: Sim, a: Person, b: Person) {
   a.partnerId = b.id;
   b.partnerId = a.id;
   a.married = b.married = true;
+  remember(S, a, 'marriage', b, `Married ${b.name}.`, 90);
+  remember(S, b, 'marriage', a, `Married ${a.name}.`, 90);
   const move = a.wealth >= b.wealth ? b : a;
   move.home = (move === a ? b : a).home;
   let guests = 0;
@@ -100,6 +98,11 @@ const R: Record<string, Resolver> = {
         mood(p, 'loneliness', -6);
         mood(p, 'happiness', 0.5);
       }
+      // Passing the time with a friend is a comfort; small talk with a near-stranger is not.
+      if (r.affinity >= 25) {
+        if (activeGrief(b)) comfort(S, a, b, 0.3);
+        if (activeGrief(a)) comfort(S, b, a, 0.3);
+      }
       // Sometimes company becomes something more.
       if (!a.partnerId && !b.partnerId && a.attracted.includes(b.gender) && b.attracted.includes(a.gender) && chem > 0.55 && Math.abs(a.age - b.age) <= 16 && S.rng.chance(0.25)) r.romance = clamp(r.romance + S.rng.range(4, 9));
       logInteraction(S, a, b, first ? `Met ${b.name} for the first time; they got on well.` : `Spent a pleasant while with ${b.first}.`, first ? `Met ${a.name} for the first time; they got on well.` : `Spent a pleasant while with ${a.first}.`, 'pos');
@@ -119,8 +122,9 @@ const R: Record<string, Resolver> = {
       b.reputation = clamp(b.reputation - 3);
       b.record.betrayals++;
       mood(a, 'stress', 10);
+      remember(S, a, 'betrayal', b, `${b.name} repeated what was told in confidence.`, 70);
       mood(a, 'happiness', -6);
-      ripple(S, b, a, -5, -6);
+      ripple(S, b, a, -5, -6, `${b.name} repeated what ${a.name} told in confidence.`);
       logInteraction(S, a, b, `Confided in ${b.first} — who repeated every word.`, `Passed on what ${a.first} said in confidence.`, 'neg');
       emit(S, { category: 'social', kind: 'betrayal', title: 'A confidence betrayed', text: `${a.name} confided a private trouble to ${b.name}, who spread it around town.`, actors: [a.id, b.id], importance: 2, effects: `${a.first}’s trust in ${b.first} −30; ${b.first}’s reputation −3.` });
       return;
@@ -130,6 +134,8 @@ const R: Record<string, Resolver> = {
     mood(a, 'stress', -(5 + quality * 9));
     mood(a, 'loneliness', -8);
     mood(b, 'loneliness', -4);
+    const consoled = comfort(S, b, a, quality);
+    if (!consoled && a.mood.stress > 72) remember(S, a, 'help', b, `${b.name} listened when it was all too much.`, 30 + quality * 20);
     logInteraction(S, a, b, `Confided in ${b.first} and felt lighter for it.`, `Listened as ${a.first} unburdened themselves.`, 'pos');
   },
 
@@ -137,11 +143,14 @@ const R: Record<string, Resolver> = {
     const b = c.target!;
     at(a, b.location || b.home, `Helping ${b.first}`);
     bump(S, a, b, { aff: 6, tB: 6, tA: 1, kind: 'coop' });
-    mood(b, 'stress', -12);
+    // A helping hand takes the edge off; it does not make the trouble itself go away.
+    mood(b, 'stress', -clamp((b.mood.stress - 30) * 0.3, 2, 12));
     mood(b, 'happiness', 3);
     mood(a, 'satisfaction', 2 + tr(a, 'empathy') * 4);
     a.reputation = clamp(a.reputation + 1.1);
     a.record.helped++;
+    const consoled = comfort(S, a, b, (tr(a, 'empathy') + tr(a, 'emotionalIntelligence')) / 2);
+    if (!consoled && (b.hardship > 1 || b.mood.stress > 80)) remember(S, b, 'help', a, `${a.name} stepped in when things were at their worst.`, 46 + (b.hardship > 1 ? 14 : 0));
     logInteraction(S, a, b, `Helped ${b.first} through a hard stretch.`, `${a.first} stepped in to help when it mattered.`, 'pos');
     if ((b.hardship > 1 || b.mood.stress > 86) && S.rng.chance(0.4)) {
       recordDecision(S, a, `Set aside the day to help ${b.name}.`, c.drivers);
@@ -157,12 +166,14 @@ const R: Record<string, Resolver> = {
     b.wealth += amt;
     at(a, b.home, `Bringing help to ${b.first}`);
     bump(S, a, b, { aff: 10, tB: 10, kind: 'coop' });
-    mood(b, 'stress', -10);
+    mood(b, 'stress', -clamp((b.mood.stress - 30) * 0.25, 2, 10));
     mood(b, 'happiness', 6);
     mood(a, 'satisfaction', 5);
     a.reputation = clamp(a.reputation + 2.4);
     a.record.helped++;
     recordDecision(S, a, `Gave ${cr(amt)} to ${b.name}, expecting nothing back.`, c.drivers);
+    remember(S, b, 'gift', a, `${a.name} gave ${cr(amt)}, unasked, when the cost of living could not be met.`, 68);
+    spread(S, a, b, 1, 24, `${a.name} gave ${b.name} money when ${b.first} could not make ends meet.`);
     logInteraction(S, a, b, `Gave ${b.first} ${cr(amt)} to see them through.`, `${a.first} quietly handed over ${cr(amt)}.`, 'pos');
     emit(S, { category: 'social', kind: 'gift', title: 'Resources shared', text: `${a.name} gave ${cr(amt)} to ${b.name}, who could not cover the cost of living.`, actors: [a.id, b.id], importance: 2, effects: `${cr(amt)} transferred; ${a.first}’s reputation +2.` });
   },
@@ -171,7 +182,9 @@ const R: Record<string, Resolver> = {
     const b = c.target!;
     const r = ensureRel(S, a, b);
     at(a, b.location || b.home, `Asking ${b.first} for a loan`);
-    const p = 0.12 + (trustOf(r, b.id) / 100) * 0.5 + tr(b, 'empathy') * 0.3 + tr(b, 'agreeableness') * 0.15 - a.record.promisesBroken * 0.14;
+    // The lender's own history with the borrower counts, as does what lending has cost them before.
+    const past = recall(b, a.id);
+    const p = 0.12 + (trustOf(r, b.id) / 100) * 0.5 + tr(b, 'empathy') * 0.3 + tr(b, 'agreeableness') * 0.15 - a.record.promisesBroken * 0.14 + past.gratitude * 0.3 - past.grudge * 0.4 - wariness(b) * 0.2;
     const amt = Math.round(Math.min(S.need * S.rng.range(9, 16), b.wealth * 0.18));
     if (amt > 20 && S.rng.chance(p)) {
       b.wealth -= amt;
@@ -180,6 +193,7 @@ const R: Record<string, Resolver> = {
       S.w.promises.push({ id: S.w.nextId++, from: a.id, to: b.id, kind: 'loan', amount: amt, madeDay: S.w.day, dueDay: due, extended: false });
       bump(S, a, b, { aff: 4, tA: 5, kind: 'coop' });
       mood(a, 'stress', -8);
+      remember(S, a, 'help', b, `${b.name} lent ${cr(amt)} on trust in a hard moment.`, 46);
       recordDecision(S, b, `Lent ${cr(amt)} to ${a.name} on a promise of repayment.`, ['trust', tr(b, 'empathy') > 0.6 ? 'empathy' : 'goodwill']);
       recordDecision(S, a, `Borrowed ${cr(amt)} from ${b.name}, promising to repay within ${due - S.w.day} days.`, c.drivers);
       logInteraction(S, a, b, `Borrowed ${cr(amt)} from ${b.first}.`, `Lent ${a.first} ${cr(amt)}.`, 'pos');
@@ -189,6 +203,7 @@ const R: Record<string, Resolver> = {
       mood(a, 'confidence', -4);
       mood(a, 'stress', 4);
       logInteraction(S, a, b, `Asked ${b.first} for a loan and was turned down.`, `Declined to lend ${a.first} money.`, 'neg');
+      remember(S, a, 'rejection', b, `${b.name} refused a loan when it was needed.`, a.hardship > 0 ? 42 : 22);
     }
   },
 
@@ -196,7 +211,7 @@ const R: Record<string, Resolver> = {
     const b = c.target!;
     const r = ensureRel(S, a, b);
     at(a, S.rng.pick(['park', 'square']), `Courting ${b.first}`);
-    const attraction = 0.22 + compat(a, b) * 0.42 + (r.affinity / 100) * 0.4 + (a.reputation - 50) / 220 + (a.mood.confidence / 100) * 0.1 - Math.abs(a.age - b.age) / 45 + (tr(a, 'emotionalIntelligence') - 0.5) * 0.2;
+    const attraction = 0.22 + compat(a, b) * 0.42 + (r.affinity / 100) * 0.4 + (a.reputation - 50) / 220 + (a.mood.confidence / 100) * 0.1 - Math.abs(a.age - b.age) / 45 + (tr(a, 'emotionalIntelligence') - 0.5) * 0.2 - recall(b, a.id).grudge * 0.4;
     if (b.partnerId === a.id) {
       // An established couple keeping the flame.
       bump(S, a, b, { aff: 3, tA: 1.5, tB: 1.5, kind: 'coop' });
@@ -214,6 +229,7 @@ const R: Record<string, Resolver> = {
       bump(S, a, b, { aff: invested ? -6 : -2 });
       r.romance = clamp(r.romance - (invested ? 22 : 5));
       mood(a, 'confidence', invested ? -8 : -3);
+      remember(S, a, 'rejection', b, invested ? `${b.name} turned aside long-held hopes.` : `${b.name} declined an overture.`, invested ? 62 : 22);
       logInteraction(S, a, b, `Made an overture to ${b.first}; it was gently declined.`, `Turned aside ${a.first}’s attentions.`, 'neg');
       if (invested) {
         mood(a, 'happiness', -11);
@@ -245,6 +261,7 @@ const R: Record<string, Resolver> = {
       bump(S, a, b, { aff: -6 });
       mood(a, 'happiness', -12);
       mood(a, 'confidence', -8);
+      remember(S, a, 'rejection', b, `${b.name} asked for more time when proposed to.`, 66);
       emit(S, { category: 'personal', kind: 'heartbreak', title: 'A proposal declined', text: `${b.name} asked for more time when ${a.name} proposed marriage.`, actors: [a.id, b.id], importance: 2, effects: `${a.first}: happiness −12.` });
     }
   },
@@ -290,6 +307,7 @@ const R: Record<string, Resolver> = {
       mood(a, 'satisfaction', 8);
       mood(a, 'happiness', 5);
       a.record.wins++;
+      remember(S, a, 'achievement', null, `Promoted to ${job.title}.`, 50);
       emit(S, { category: 'personal', kind: 'promotion', title: 'Career advancement', text: `${a.name} has been promoted to ${job.title}.`, actors: [a.id], importance: 2, effects: `Daily wage rises to ${cr(job.wage)}; confidence +8.` });
     }
   },
@@ -312,6 +330,7 @@ const R: Record<string, Resolver> = {
         mood(a, 'happiness', 9);
         mood(a, 'stress', -12);
         mood(a, 'confidence', 6);
+        remember(S, a, 'help', owner, `${owner.name} gave ${a.first} a place at ${b.name}.`, 36);
         recordDecision(S, a, `Took a position at ${b.name}.`, c.drivers);
         emit(S, { category: 'personal', kind: 'hired', title: 'A position filled', text: `${a.name} has been taken on at ${b.name} by ${owner.name}.`, actors: [a.id, owner.id], importance: 2, effects: `${a.first} earns ${cr(a.job!.wage)} a day.` });
         return;
@@ -356,6 +375,7 @@ const R: Record<string, Resolver> = {
     mood(a, 'motivation', 12);
     mood(a, 'stress', 8);
     a.record.wins++;
+    remember(S, a, 'achievement', null, `Opened ${b.name}.`, 68);
     recordDecision(S, a, `Staked ${cr(cost)} on opening ${b.name}.`, c.drivers);
     emit(S, { category: 'economic', kind: 'founding', title: 'A new enterprise', text: `${a.name} has opened ${b.name}, a ${b.kind.toLowerCase()} in the Market Quarter.`, actors: [a.id], importance: 3, effects: `${cr(cost)} invested; a new employer in town.` });
   },
@@ -366,7 +386,8 @@ const R: Record<string, Resolver> = {
     const r = ensureRel(S, a, b);
     const share = Math.round(STARTUP_COST * w.economy.priceIndex * 0.6);
     at(a, social(S), `Pitching a venture to ${b.first}`);
-    const p = (trustOf(r, b.id) / 100) * 0.6 + tr(b, 'riskTolerance') * 0.3 + tr(b, 'ambition') * 0.2 - 0.25 - a.record.promisesBroken * 0.12 - a.record.betrayals * 0.1;
+    const past = recall(b, a.id);
+    const p = (trustOf(r, b.id) / 100) * 0.6 + tr(b, 'riskTolerance') * 0.3 + tr(b, 'ambition') * 0.2 - 0.25 - a.record.promisesBroken * 0.12 - a.record.betrayals * 0.1 + past.gratitude * 0.2 - past.grudge * 0.5 - wariness(b) * 0.25;
     if (a.wealth < share || b.wealth < share || ownsBusiness(w, b) || !S.rng.chance(p)) {
       bump(S, a, b, { aff: -2 });
       logInteraction(S, a, b, `Proposed going into business with ${b.first}; they declined.`, `Declined ${a.first}’s business proposal.`, 'neu');
@@ -384,6 +405,8 @@ const R: Record<string, Resolver> = {
       mood(x, 'motivation', 10);
       mood(x, 'confidence', 7);
     }
+    remember(S, a, 'shared', b, `Founded ${biz.name} together with ${b.name}.`, 52);
+    remember(S, b, 'shared', a, `Founded ${biz.name} together with ${a.name}.`, 52);
     recordDecision(S, a, `Went into business with ${b.name}, each staking ${cr(share)}.`, c.drivers);
     recordDecision(S, b, `Accepted ${a.name}’s proposal to found ${biz.name} together.`, ['trust in a partner', 'ambition']);
     emit(S, { category: 'economic', kind: 'partnership', title: 'A partnership is struck', text: `${a.name} and ${b.name} have pooled their savings to open ${biz.name}.`, actors: [a.id, b.id], importance: 3, effects: `${cr(share * 2)} invested jointly.` });
@@ -416,6 +439,7 @@ const R: Record<string, Resolver> = {
       mood(a, 'stress', 6 + tr(a, 'neuroticism') * 6);
       a.record.losses++;
       if (big) {
+        remember(S, a, 'loss', null, `Lost ${cr(loss)} on a speculation.`, 46);
         recordDecision(S, a, `Put ${cr(stake)} into a speculation and lost ${cr(loss)}.`, c.drivers);
         emit(S, { category: 'personal', kind: 'loss', title: 'Financial loss', text: `${a.name} lost ${cr(loss)} on an ill-judged speculation.`, actors: [a.id], importance: 2, effects: `Wealth −${cr(loss)}; stress up.` });
       }
@@ -440,7 +464,8 @@ const R: Record<string, Resolver> = {
       bump(S, a, b, { aff: -18, tB: -22, kind: 'conflict' });
       a.reputation = clamp(a.reputation - 3.5);
       mood(b, 'stress', 8);
-      ripple(S, a, b, -5, -6);
+      remember(S, b, 'conflict', a, `${a.name} was caught spreading rumours.`, 58);
+      ripple(S, a, b, -5, -6, `${a.name} was caught spreading rumours about ${b.name}.`);
       logInteraction(S, a, b, `Was caught spreading rumours about ${b.first}.`, `Discovered ${a.first} had been spreading rumours.`, 'neg');
       emit(S, { category: 'social', kind: 'rumour', title: 'A whisper traced to its source', text: `${b.name} discovered that ${a.name} has been spreading rumours about them.`, actors: [a.id, b.id], importance: 2, effects: `${a.first}’s reputation −3.5; ${b.first}’s −${hit.toFixed(1)}.` });
     } else {
@@ -461,6 +486,7 @@ const R: Record<string, Resolver> = {
       bump(S, a, b, { aff: -15, tB: -26, kind: 'conflict' });
       a.reputation = clamp(a.reputation - 2);
       logInteraction(S, a, b, `Tried to draw ${b.first} into a scheme; they saw through it.`, `Saw through ${a.first}’s scheme.`, 'neg');
+      remember(S, b, 'conflict', a, `${a.name} tried to sell a crooked scheme.`, 50);
       emit(S, { category: 'social', kind: 'scheme', title: 'A scheme falls flat', text: `${b.name} saw through a scheme ${a.name} tried to sell them.`, actors: [a.id, b.id], importance: 2, effects: `${b.first}’s trust in ${a.first} −26.` });
       return;
     }
@@ -472,7 +498,8 @@ const R: Record<string, Resolver> = {
       a.record.betrayals++;
       mood(b, 'happiness', -12);
       mood(b, 'stress', 14);
-      ripple(S, a, b, -10, -12);
+      remember(S, b, 'betrayal', a, `Swindled out of ${cr(amt)} by ${a.name}, whom ${b.first} had trusted.`, 90);
+      ripple(S, a, b, -10, -12, `${a.name} swindled ${b.name} out of ${cr(amt)}.`);
       logInteraction(S, a, b, `Swindled ${b.first} out of ${cr(amt)} and was found out.`, `Was swindled out of ${cr(amt)} by ${a.first}.`, 'neg');
       emit(S, { category: 'social', kind: 'betrayal', title: 'Betrayal', text: `${a.name} swindled ${b.name} out of ${cr(amt)} — and ${b.first} has found out.`, actors: [a.id, b.id], importance: 3, effects: `${cr(amt)} taken; ${a.first}’s reputation −8; ${b.first}’s friends turn cold.` });
     } else {
@@ -492,6 +519,8 @@ const R: Record<string, Resolver> = {
     if (S.rng.chance(cool * 0.45)) {
       bump(S, a, b, { aff: 11, tA: 4, tB: 4 });
       mood(a, 'stress', -4);
+      forgive(a, b.id);
+      forgive(b, a.id);
       logInteraction(S, a, b, `Had it out with ${b.first}; the air is clearer.`, `Had it out with ${a.first}; the air is clearer.`, 'neu');
       emit(S, { category: 'social', kind: 'dispute', title: 'A frank exchange', text: `${a.name} and ${b.name} had it out in Founders’ Square — and parted on better terms than they met.`, actors: [a.id, b.id], importance: 2, effects: 'Affinity +11.' });
       return;
@@ -501,6 +530,8 @@ const R: Record<string, Resolver> = {
     const [win, lose] = aWins ? [a, b] : [b, a];
     mood(win, 'confidence', 5);
     mood(lose, 'confidence', -6);
+    remember(S, win, 'conflict', lose, `A bitter public quarrel with ${lose.name}.`, 38);
+    remember(S, lose, 'humiliation', win, `Bested by ${win.name} in a public quarrel.`, 46);
     for (const p of [a, b]) mood(p, 'stress', 8);
     (tr(a, 'agreeableness') < tr(b, 'agreeableness') ? a : b).reputation -= 1.2;
     logInteraction(S, a, b, `A bitter public quarrel with ${b.first}.`, `A bitter public quarrel with ${a.first}.`, 'neg');
@@ -512,9 +543,13 @@ const R: Record<string, Resolver> = {
     const r = ensureRel(S, a, b);
     at(a, b.location || 'park', `Seeking peace with ${b.first}`);
     recordDecision(S, a, `Went to ${b.name} to make peace.`, c.drivers);
-    const p = 0.2 + tr(b, 'agreeableness') * 0.35 + tr(a, 'emotionalIntelligence') * 0.2 + tr(b, 'empathy') * 0.15 + Math.min((S.w.day - r.lastConflictDay) / 60, 0.25) - r.betrayals * 0.15 - tr(b, 'neuroticism') * 0.1;
+    const p = 0.2 + tr(b, 'agreeableness') * 0.35 + tr(a, 'emotionalIntelligence') * 0.2 + tr(b, 'empathy') * 0.15 + Math.min((S.w.day - r.lastConflictDay) / 60, 0.25) - r.betrayals * 0.15 - tr(b, 'neuroticism') * 0.1 - recall(b, a.id).grudge * 0.25;
     if (S.rng.chance(p)) {
       r.affinity = clamp(r.affinity + 30, -100, 100);
+      forgive(a, b.id);
+      forgive(b, a.id);
+      remember(S, a, 'shared', b, `Made peace with ${b.name}.`, 40);
+      remember(S, b, 'shared', a, `Made peace with ${a.name}.`, 40);
       bump(S, a, b, { tA: 10, tB: 12, kind: 'coop' });
       for (const x of [a, b]) {
         mood(x, 'stress', -8);
@@ -527,6 +562,7 @@ const R: Record<string, Resolver> = {
       bump(S, a, b, { aff: -3 });
       mood(a, 'confidence', -4);
       logInteraction(S, a, b, `Offered ${b.first} an olive branch; it was refused.`, `Refused ${a.first}’s attempt to make peace.`, 'neg');
+      remember(S, a, 'rejection', b, `${b.name} refused an offer of peace.`, 32);
     }
   },
 
@@ -544,14 +580,52 @@ const R: Record<string, Resolver> = {
     a.reputation = clamp(a.reputation + 0.5);
     logInteraction(S, a, b, `Spent the day teaching ${b.first}.`, `Learned from ${a.first}.`, 'pos');
     if (fresh) {
+      remember(S, b, 'help', a, `${a.name} took ${b.first} under their wing.`, 50);
       recordDecision(S, a, `Took ${b.name} under their wing.`, c.drivers);
       emit(S, { category: 'social', kind: 'mentorship', title: 'A mentor found', text: `${a.name} has taken the younger ${b.name} under their wing.`, actors: [a.id, b.id], importance: 2, effects: `${b.first}’s skills will grow faster.` });
     }
   },
 
-  campaign(S, a) {
-    at(a, 'square', 'Campaigning in the square');
+  campaign(S, a, c) {
+    const w = S.w;
     const charm = (tr(a, 'extraversion') + tr(a, 'emotionalIntelligence')) / 2;
+    if (c.style === 'patronage') {
+      // Goodwill, bought by the round.
+      const spend = Math.round(Math.min(a.wealth * 0.05, S.need * 12));
+      if (spend >= S.need * 2) {
+        const venue = aliveBusinesses(w).filter((b) => b.sector === 'hospitality' || b.sector === 'food');
+        a.wealth -= spend;
+        if (venue.length) S.rng.pick(venue).cash += spend;
+        else w.economy.bank += spend;
+        at(a, 'square', 'Standing drinks for the campaign');
+        const treated = S.rng.sample(S.alive.filter((x) => x.id !== a.id), 6);
+        for (const v of treated) bump(S, a, v, { aff: 2.5 + charm * 2.5 - tr(v, 'honesty') * 1.5, tB: 0.5 });
+        if (!a.decisions.some((d) => d.day > w.day - 12 && d.text.startsWith('Opened their purse'))) recordDecision(S, a, `Opened their purse to win votes, spending ${cr(spend)} on the town’s goodwill.`, c.drivers);
+        return;
+      }
+    } else if (c.style === 'coalition' && c.target) {
+      // Courting someone whose friends vote as they do.
+      const lead = c.target;
+      const circle = w.circles.find((x) => x.leaderId === lead.id);
+      const cand = w.politics.candidates.find((x) => x.id === a.id);
+      const r = ensureRel(S, a, lead);
+      at(a, lead.location || 'square', `Seeking ${lead.first}’s backing`);
+      const past = recall(lead, a.id);
+      const yes = S.rng.chance(clamp(0.12 + r.affinity / 150 + trustOf(r, lead.id) / 260 + charm * 0.25 + (a.reputation - 50) / 200 + past.gratitude * 0.25 - past.grudge * 0.4, 0.02, 0.9));
+      if (yes && circle && cand) {
+        circle.backs = a.id;
+        if (!cand.endorsements.includes(lead.id)) cand.endorsements.push(lead.id);
+        bump(S, a, lead, { aff: 6, tA: 4, tB: 3, kind: 'coop' });
+        remember(S, a, 'help', lead, `${lead.name} brought a whole circle behind the campaign.`, 50);
+        recordDecision(S, a, `Won ${lead.name}’s backing, and with it a circle of ${circle.members.length}.`, c.drivers);
+        emit(S, { category: 'political', kind: 'endorsement', title: 'A circle declares', text: `${lead.name} has brought their circle of ${circle.members.length} behind ${a.name}’s campaign.`, actors: [a.id, lead.id], importance: 2, effects: `${circle.members.length} voters now lean toward ${a.first}.` });
+      } else {
+        bump(S, a, lead, { aff: -1.5 });
+        logInteraction(S, a, lead, `Asked for ${lead.first}’s backing and was put off.`, `Declined to back ${a.first}’s campaign.`, 'neu');
+      }
+      return;
+    }
+    at(a, 'square', 'Campaigning in the square');
     for (const v of S.rng.sample(S.alive.filter((x) => x.id !== a.id), 3)) {
       bump(S, a, v, { aff: S.rng.chance(0.35 + charm * 0.5) ? 2 + charm * 4 : -1.5, tB: charm * 2 });
     }
@@ -571,6 +645,18 @@ const R: Record<string, Resolver> = {
     const theirs = ensureRel(S, b, subject);
     theirs.affinity = clamp(theirs.affinity + mine.affinity * 0.1 * weight * exaggeration, -100, 100);
     subject.reputation = clamp(subject.reputation + (mine.affinity / 100) * 0.6 * weight);
+  },
+
+  mourn(S, a) {
+    const g = activeGrief(a);
+    if (!g) return R.rest(S, a, { type: 'rest', score: 0, drivers: [], terms: [], mems: [] });
+    mourn(S, a, g);
+  },
+
+  search(S, a) {
+    const g = activeGrief(a);
+    if (!g) return R.rest(S, a, { type: 'rest', score: 0, drivers: [], terms: [], mems: [] });
+    search(S, a, g);
   },
 
   rest(S, a) {
@@ -623,6 +709,8 @@ const R: Record<string, Resolver> = {
         staff.job!.wage = wageFor(staff.skill, grade);
         bump(S, a, rivalOwner, { aff: -16, tB: -14, kind: 'conflict' });
         bump(S, staff, rivalOwner, { aff: -8, tB: -10 });
+        remember(S, rivalOwner, 'betrayal', a, `${a.name} lured ${staff.name} away from ${theirs.name}.`, 55);
+        remember(S, rivalOwner, 'conflict', staff, `${staff.name} left for a rival.`, 40);
         recordDecision(S, a, `Lured ${staff.name} away from ${theirs.name}.`, c.drivers);
         emit(S, { category: 'economic', kind: 'poaching', title: 'Staff poached', text: `${a.name} of ${mine.name} has lured ${staff.name} away from ${theirs.name}. ${rivalOwner.first} is furious.`, actors: [a.id, staff.id, rivalOwner.id], importance: 2, effects: `${theirs.name} loses its most skilled hand.` });
         return;
@@ -691,10 +779,11 @@ export function resolveOpportunities(S: Sim) {
           win.record.promisesBroken++;
           win.record.betrayals++;
           win.reputation = clamp(win.reputation - 7);
+          remember(S, second, 'betrayal', win, `${win.name} kept the whole of a contract we had agreed to share.`, 85);
           bump(S, win, second, { aff: -38, tB: -45, kind: 'betrayal' });
           mood(second, 'happiness', -9);
           mood(second, 'stress', 10);
-          ripple(S, win, second, -9, -11);
+          ripple(S, win, second, -9, -11, `${win.name} cheated ${second.name} out of a shared contract.`);
           recordDecision(S, win, `Kept the whole ${cr(purse)} from the contract shared with ${second.name}.`, ['self-interest', 'flexible scruples']);
           emit(S, { category: 'social', kind: 'betrayal', title: 'A partner cheated', text: `${win.name} and ${second.name} agreed to share ${lc(opp.title)} — then ${win.first} kept the entire ${cr(purse)}.`, actors: [win.id, second.id], importance: 3, effects: `${second.first} is owed ${cr(owed)}; ${win.first}’s reputation −7.` });
         } else {
@@ -702,12 +791,15 @@ export function resolveOpportunities(S: Sim) {
           second.wealth += owed;
           win.record.promisesKept++;
           bump(S, win, second, { aff: 9, tA: 6, tB: 8, kind: 'coop' });
+          remember(S, win, 'shared', second, `Won and shared a contract with ${second.name}.`, 45);
+          remember(S, second, 'kept', win, `${win.name} honoured our split of a contract to the last crown.`, 50);
           for (const p of [win, second]) mood(p, 'satisfaction', 5);
           emit(S, { category: 'economic', kind: 'deal', title: 'A deal well made', text: `${win.name} and ${second.name} negotiated a joint bid for ${lc(opp.title)}, splitting ${cr(purse)} ${Math.round(share * 100)}/${Math.round((1 - share) * 100)}.`, actors: [win.id, second.id], importance: 2, effects: 'Trust between them grows.' });
         }
       } else {
         win.wealth += purse;
         win.record.wins++;
+        remember(S, win, 'achievement', null, `Secured ${lc(opp.title)}.`, 48);
         mood(win, 'confidence', 6);
         mood(win, 'happiness', 4);
         emit(S, { category: 'economic', kind: 'contract', title: 'A contract won', text: `${win.name} secured ${lc(opp.title)}, worth ${cr(purse)}${second ? `, beating ${second.name} to it` : ''}.`, actors: second ? [win.id, second.id] : [win.id], importance: 2, effects: `Wealth +${cr(purse)}.` });
@@ -745,6 +837,7 @@ export function settlePromises(S: Sim) {
       to.wealth += pr.amount;
       from.record.promisesKept++;
       from.reputation = clamp(from.reputation + 1.2);
+      remember(S, to, 'kept', from, `${from.name} repaid ${cr(pr.amount)} as promised.`, 44);
       bump(S, from, to, { aff: 4, tB: 10, kind: 'coop' });
       logInteraction(S, from, to, `Repaid ${to.first} the ${cr(pr.amount)} owed.`, `${from.first} repaid ${cr(pr.amount)} as promised.`, 'pos');
       emit(S, { category: 'personal', kind: 'repaid', title: 'A promise kept', text: `${from.name} repaid ${cr(pr.amount)} to ${to.name}, as promised.`, actors: [from.id, to.id], importance: 1, effects: `${to.first}’s trust in ${from.first} +10.` });
@@ -765,7 +858,8 @@ export function settlePromises(S: Sim) {
       from.record.promisesBroken++;
       from.reputation = clamp(from.reputation - 5);
       bump(S, from, to, { aff: -22, tB: -28, kind: 'betrayal' });
-      ripple(S, from, to, -6, -9);
+      remember(S, to, 'brokenPromise', from, `${from.name} never repaid the ${cr(pr.amount)} lent on trust.`, 74);
+      ripple(S, from, to, -6, -9, `${from.name} failed to repay ${to.name}.`);
       // A known defaulter is trusted a little less by everyone.
       for (const o of S.byPerson.get(from.id) ?? []) {
         if (o.a === from.id) o.trustBA = clamp(o.trustBA - 2.5);

@@ -1,4 +1,5 @@
 import { clamp, compat, emit, tr, type Sim } from './core';
+import { recall, remember, wariness } from './memory';
 import type { Person, RelKind, Relationship, World } from './types';
 
 export const relKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
@@ -10,7 +11,8 @@ export function getRel(w: World, a: string, b: string): Relationship | undefined
 /** How much `from` initially trusts a stranger `to`: disposition + the stranger's public record. */
 function initialTrust(from: Person, to: Person): number {
   return clamp(
-    34 + tr(from, 'agreeableness') * 18 - tr(from, 'neuroticism') * 10 + (to.reputation - 50) * 0.35 - to.record.promisesBroken * 4 - to.record.betrayals * 5,
+    // Those who have been badly let down extend less credit to the next stranger.
+    34 + tr(from, 'agreeableness') * 18 - tr(from, 'neuroticism') * 10 + (to.reputation - 50) * 0.35 - to.record.promisesBroken * 4 - to.record.betrayals * 5 - wariness(from) * 12,
     5,
     80,
   );
@@ -81,8 +83,9 @@ export function bump(S: Sim, a: Person, b: Person, o: Bump): Relationship {
     } else if (r.affinity < -60) d *= 0.6;
     r.affinity = clamp(r.affinity + d, -100, 100);
   }
-  if (o.tA) addTrust(r, a.id, o.tA);
-  if (o.tB) addTrust(r, b.id, o.tB);
+  // Trust is slower to rebuild than to build: a wrong still remembered holds it down.
+  if (o.tA) addTrust(r, a.id, o.tA > 0 && r.conflicts ? o.tA * (1 - recall(a, b.id).grudge * 0.75) : o.tA);
+  if (o.tB) addTrust(r, b.id, o.tB > 0 && r.conflicts ? o.tB * (1 - recall(b, a.id).grudge * 0.75) : o.tB);
   r.interactions++;
   r.lastDay = S.w.day;
   if (o.kind === 'coop') r.cooperations++;
@@ -164,8 +167,9 @@ export function evaluateRelationships(S: Sim) {
     }
     // Trust regresses very slowly toward neutral when nothing happens.
     if (idle > 10) {
-      r.trustAB += (45 - r.trustAB) * 0.012;
-      r.trustBA += (45 - r.trustBA) * 0.012;
+      // …but time alone does not mend a betrayal that is still remembered.
+      if (!(r.betrayals && r.trustAB < 45 && recall(a, b.id).grudge > 0.2)) r.trustAB += (45 - r.trustAB) * 0.012;
+      if (!(r.betrayals && r.trustBA < 45 && recall(b, a.id).grudge > 0.2)) r.trustBA += (45 - r.trustBA) * 0.012;
     }
 
     // Couples: strain ends things.
@@ -180,6 +184,8 @@ export function evaluateRelationships(S: Sim) {
         a.married = false;
         b.married = false;
         for (const p of [a, b]) {
+          const ex = p === a ? b : a;
+          remember(S, p, 'loss', ex, wasMarried ? `The marriage to ${ex.name} ended.` : `The courtship with ${ex.name} ended.`, wasMarried ? 72 : 44);
           p.mood.happiness = clamp(p.mood.happiness - (wasMarried ? 16 : 9));
           p.mood.loneliness = clamp(p.mood.loneliness + 22);
         }
@@ -245,7 +251,10 @@ export function evaluateRelationships(S: Sim) {
   }
 }
 
-/** Sever the practical ties a person had when they leave the world. */
+/**
+ * Sever the practical ties a person had when they leave the world. The relationship records
+ * themselves are kept: they are what the survivors' memories and grief are built on.
+ */
 export function detachPerson(w: World, id: string) {
   for (const key in w.rels) {
     const r = w.rels[key];
