@@ -336,8 +336,9 @@ function personalFortunes(S: Sim) {
       p.wealth += gain;
       mood(p, 'happiness', 9);
       emit(S, { category: 'personal', kind: 'windfall', title: 'Unexpected fortune', text: `${p.name} ${rng.pick(['has inherited', 'was left', 'has come into'])} ${cr(gain)} ${rng.pick(['from a distant relative', 'from a long-forgotten investment', 'under the will of an old employer'])}.`, actors: [p.id], importance: 2, effects: `Wealth +${cr(gain)}.` });
-    } else if (roll < 0.0045) {
-      const cost = Math.round(Math.min(p.wealth * 0.3, S.need * rng.range(8, 30)));
+    } else if (roll < 0.002 + 0.0025 * (1.7 - 1.4 * tr(p, 'conscientiousness'))) {
+      // Mishaps find the careless more often, and cost them more: the roof unmended, the door unlocked.
+      const cost = Math.round(Math.min(p.wealth * 0.3, S.need * rng.range(8, 30)) * (1.3 - 0.6 * tr(p, 'conscientiousness')));
       if (cost < S.need * 3) continue;
       const kind = rng.pick(['roof', 'illness', 'theft'] as const);
       p.wealth -= cost;

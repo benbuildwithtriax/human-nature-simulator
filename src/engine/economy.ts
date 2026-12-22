@@ -148,7 +148,8 @@ export function runEconomy(S: Sim) {
   // 1 — Households spend.
   let pool = 0;
   for (const p of S.alive) {
-    const cushion = need * 20;
+    // The prudent keep a deep reserve before they spend on wants; the careless live close to the edge.
+    const cushion = need * (4 + 30 * tr(p, 'conscientiousness'));
     const discretionary = Math.max(0, p.wealth - cushion) * 0.006 * (0.5 + tr(p, 'impulsiveness')) * (1.15 - 0.4 * tr(p, 'conscientiousness')) * PROPENSITY[e.phase];
     const want = need + discretionary;
     const pay = Math.min(p.wealth, want);

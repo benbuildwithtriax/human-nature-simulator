@@ -685,7 +685,7 @@ export function resolveOpportunities(S: Sim) {
         const share = clamp(0.5 + (lev(win) - lev(second)) * 0.5, 0.3, 0.7);
         const owed = Math.round(purse * (1 - share));
         // The winner collects the purse — and then must honour the split.
-        const cheats = tr(win, 'honesty') < 0.4 && rng.chance((1 - tr(win, 'honesty')) * 0.55 - trustOf(r, win.id) / 400);
+        const cheats = tr(win, 'honesty') < 0.4 && rng.chance((1 - tr(win, 'honesty')) * 0.55 - trustOf(r, win.id) / 400 - tr(win, 'conscientiousness') * 0.2);
         if (cheats) {
           win.wealth += purse;
           win.record.promisesBroken++;
@@ -736,8 +736,10 @@ export function settlePromises(S: Sim) {
       continue;
     }
     const r = ensureRel(S, from, to);
-    const canPay = from.wealth >= pr.amount + S.need * 2;
-    const will = 0.15 + tr(from, 'honesty') * 0.5 + tr(from, 'conscientiousness') * 0.35 + r.affinity / 220 - tr(from, 'impulsiveness') * 0.1;
+    // The dutiful will go short themselves to settle a debt; the careless want a comfortable margin first.
+    const duty = tr(from, 'conscientiousness');
+    const canPay = from.wealth >= pr.amount + S.need * 5 * (1 - duty);
+    const will = 0.08 + tr(from, 'honesty') * 0.42 + duty * 0.55 + r.affinity / 220 - tr(from, 'impulsiveness') * 0.1;
     if (canPay && rng.chance(will)) {
       from.wealth -= pr.amount;
       to.wealth += pr.amount;
@@ -746,9 +748,16 @@ export function settlePromises(S: Sim) {
       bump(S, from, to, { aff: 4, tB: 10, kind: 'coop' });
       logInteraction(S, from, to, `Repaid ${to.first} the ${cr(pr.amount)} owed.`, `${from.first} repaid ${cr(pr.amount)} as promised.`, 'pos');
       emit(S, { category: 'personal', kind: 'repaid', title: 'A promise kept', text: `${from.name} repaid ${cr(pr.amount)} to ${to.name}, as promised.`, actors: [from.id, to.id], importance: 1, effects: `${to.first}’s trust in ${from.first} +10.` });
-    } else if (!pr.extended && tr(from, 'honesty') > 0.5) {
+    } else if (!pr.extended && (tr(from, 'honesty') > 0.5 || duty > 0.55)) {
       pr.extended = true;
       pr.dueDay = w.day + 12;
+      // The dutiful pay down what they can in the meantime.
+      const part = Math.floor(Math.min(pr.amount * 0.6, Math.max(0, from.wealth - S.need * 3)) * duty);
+      if (part > 0) {
+        from.wealth -= part;
+        to.wealth += part;
+        pr.amount -= part;
+      }
       bump(S, from, to, { tB: -4 });
       logInteraction(S, from, to, `Asked ${to.first} for more time to repay.`, `${from.first} asked for more time to repay.`, 'neu');
       keep.push(pr);

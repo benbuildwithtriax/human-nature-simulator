@@ -108,3 +108,13 @@ for (const [t, what, fx, fy] of tests) {
   const r = corr(rows.map(fx), rows.map(fy));
   console.log(`  ${t.padEnd(18)} ~ ${what.padEnd(48)} r = ${r >= 0 ? '+' : ''}${r.toFixed(2)}`);
 }
+
+// Rare events correlate weakly however strong the cause, so compare the two ends directly.
+{
+  const lo = rows.filter((r) => r.p.traits.conscientiousness < 40);
+  const hi = rows.filter((r) => r.p.traits.conscientiousness >= 60);
+  const avg = (a: typeof rows, f: (r: (typeof rows)[number]) => number) => (a.reduce((s, r) => s + f(r), 0) / Math.max(1, a.length)).toFixed(2);
+  console.log(`\n── Conscientiousness, careless (<40, n=${lo.length}) vs diligent (≥60, n=${hi.length}), per person`);
+  console.log(`  promises broken   ${avg(lo, (r) => r.p.record.promisesBroken)} vs ${avg(hi, (r) => r.p.record.promisesBroken)}`);
+  console.log(`  days in hardship  ${avg(lo, (r) => r.p.record.hardshipDays)} vs ${avg(hi, (r) => r.p.record.hardshipDays)}`);
+}

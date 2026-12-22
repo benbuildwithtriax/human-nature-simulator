@@ -138,6 +138,13 @@ export const ruleMind: Mind = {
         (x) => trustOf(x.r, x.o.id) + x.o.wealth / 100,
       );
       if (lender) add('askLoan', 0.55 + 0.25 * (1 - T('assertiveness') * 0.5) + (p.hardship > 2 ? 0.3 : 0), ['financial hardship'], { target: lender.o });
+    } else if (days < 14 && !w.promises.some((x) => x.from === p.id)) {
+      // The improvident borrow before they must, to keep living as they like.
+      const lender = best(
+        rels.filter((x) => x.o.wealth > need * 40 && x.r.affinity > 12),
+        (x) => trustOf(x.r, x.o.id) + x.o.wealth / 100,
+      );
+      if (lender) add('askLoan', -0.15 + 0.75 * (1 - T('conscientiousness')) + 0.3 * T('impulsiveness'), ['living beyond their means'], { target: lender.o });
     }
 
     // --- Love ------------------------------------------------------------
