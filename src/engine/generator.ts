@@ -39,11 +39,20 @@ export function createPerson(w: World, rng: RNG, spec: PersonSpec = {}): Person 
     last = parts.slice(1).join(' ') || rng.pick(LAST);
     name = `${first} ${last}`;
   } else {
+    // Everyone gets a first name and a surname that nobody else in the town has ever carried.
+    const everyone = w.roster.map((id) => w.people[id]);
+    const firsts = new Set(everyone.map((p) => p.first));
+    const lasts = new Set(everyone.map((p) => p.last));
+    const pool = gender === 'f' ? FIRST_F : gender === 'm' ? FIRST_M : FIRST_N;
+    const freeFirst = pool.filter((n) => !firsts.has(n));
+    const freeLast = LAST.filter((n) => !lasts.has(n));
+    // A very old town can run out of fresh names; only then may one be reused.
+    let tries = 0;
     do {
-      first = rng.pick(gender === 'f' ? FIRST_F : gender === 'm' ? FIRST_M : FIRST_N);
-      last = rng.pick(LAST);
+      first = rng.pick(freeFirst.length ? freeFirst : pool);
+      last = rng.pick(freeLast.length ? freeLast : LAST);
       name = `${first} ${last}`;
-    } while (taken.has(name) || [...taken].some((n) => n.startsWith(first + ' ')));
+    } while (taken.has(name) && ++tries < 200);
   }
 
   const temperament = TEMPERAMENTS.find((t) => t.name === spec.temperament) ?? rng.pick(TEMPERAMENTS);

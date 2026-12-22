@@ -5,7 +5,7 @@ import { useSim, useWorld } from '../store/useSim';
 import { Chip, Empty, Meter, PageHeader, Sigil, crowns } from '../ui/primitives';
 
 const SORTS: Record<string, { label: string; f: (p: Person) => number | string; asc?: boolean }> = {
-  name: { label: 'Name', f: (p) => p.last + p.first, asc: true },
+  name: { label: 'Name', f: (p) => p.name, asc: true },
   wealth: { label: 'Wealth', f: (p) => p.wealth },
   happiness: { label: 'Happiness', f: (p) => p.mood.happiness },
   stress: { label: 'Stress', f: (p) => p.mood.stress },
