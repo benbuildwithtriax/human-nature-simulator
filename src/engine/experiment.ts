@@ -217,26 +217,59 @@ export function fingerprint(w: World): string {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
-/** Run one arm to completion on its own copy of the starting society. */
-export function runArm(base: World, arm: Arm, days: number, onDay?: (day: number) => void): ArmResult {
+/** An arm part-way through its run. */
+export interface ArmRun {
+  arm: Arm;
+  w: World;
+  done: number;
+  startDay: number;
+  startEvent: number;
+  startFirms: string[];
+  series: Snapshot[];
+}
+
+/** Begin an arm on its own deep copy of the starting society. */
+export function startArm(base: World, arm: Arm): ArmRun {
   const w = cloneWorld(base);
-  const startDay = w.day;
-  const startEvent = w.nextId;
-  const startFirms = aliveBusinesses(w).map((b) => b.id);
-  const series: Snapshot[] = [snapshot(w)];
-  const plan = [...arm.interventions].sort((a, b) => a.day - b.day);
-  for (let d = 0; d < days; d++) {
+  return { arm, w, done: 0, startDay: w.day, startEvent: w.nextId, startFirms: aliveBusinesses(w).map((b) => b.id), series: [snapshot(w)] };
+}
+
+/** Live an arm forward by up to `days` days. */
+export function advanceArm(run: ArmRun, days: number) {
+  for (let i = 0; i < days; i++) {
     // An intervention on day n takes effect before that day is lived.
-    for (const iv of plan) if (iv.day === d) applyIntervention(w, iv);
-    stepDay(w);
-    series.push(w.history[w.history.length - 1]);
-    onDay?.(d + 1);
+    for (const iv of run.arm.interventions) if (iv.day === run.done) applyIntervention(run.w, iv);
+    stepDay(run.w);
+    run.series.push(run.w.history[run.w.history.length - 1]);
+    run.done++;
   }
+}
+
+export function finishArm(run: ArmRun): ArmResult {
+  const { w } = run;
   const log = w.events
-    .filter((e) => e.id >= startEvent && (e.category === 'divine' || e.importance === 3))
-    .map((e) => ({ day: e.day - startDay, title: e.title, text: e.text, divine: e.category === 'divine' }))
-    .slice(0, 60);
-  return { name: arm.name, interventions: arm.interventions, series, summary: summarise(w, startFirms, startEvent), log, fingerprint: fingerprint(w) };
+    .filter((e) => e.id >= run.startEvent && (e.category === 'divine' || e.importance === 3))
+    .map((e) => ({ day: e.day - run.startDay, title: e.title, text: e.text, divine: e.category === 'divine' }))
+    .slice(0, 80);
+  return { name: run.arm.name, interventions: run.arm.interventions, series: run.series, summary: summarise(w, run.startFirms, run.startEvent), log, fingerprint: fingerprint(w) };
+}
+
+/** Run one arm to completion on its own copy of the starting society. */
+export function runArm(base: World, arm: Arm, days: number): ArmResult {
+  const run = startArm(base, arm);
+  advanceArm(run, days);
+  return finishArm(run);
+}
+
+/** The first day on which two arms' recorded histories differ; null if they never do. */
+export function divergedOn(a: ArmResult, b: ArmResult): number | null {
+  const n = Math.min(a.series.length, b.series.length);
+  for (let i = 0; i < n; i++) {
+    const x = a.series[i];
+    const y = b.series[i];
+    if (x.happiness !== y.happiness || x.avgWealth !== y.avgWealth || x.trust !== y.trust || x.population !== y.population) return i;
+  }
+  return null;
 }
 
 /** Run every arm of an experiment, synchronously. `base` branches from an existing society. */

@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "soak": "tsx scripts/soak.ts",
     "diagnose": "tsx scripts/diagnose.ts",
-    "behaviour": "tsx scripts/behaviour.ts"
+    "behaviour": "tsx scripts/behaviour.ts",
+    "e2e": "node scripts/e2e.mjs",
+    "profile": "tsx scripts/profile.ts"
   },
   "dependencies": {
     "@fontsource/cormorant-garamond": "^5.3.1",
@@ -25,6 +27,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "puppeteer-core": "^26.3.0",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",

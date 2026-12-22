@@ -107,6 +107,24 @@ export function runDecisions(S: Sim, mind: Mind) {
 }
 
 /** The phases of a day, in order. Exposed so each can be timed (scripts/profile.ts). */
+export const TIMELINE_CAP = 140;
+
+/**
+ * A long life fills a timeline without limit. Once a month, anyone over the cap keeps every major
+ * entry and the most recent of the rest; the oldest minor entries go.
+ */
+function trimTimelines(S: Sim) {
+  if (S.w.day % 30) return;
+  for (const p of S.alive) {
+    if (p.timeline.length <= TIMELINE_CAP) continue;
+    let spare = p.timeline.length - (TIMELINE_CAP - 30);
+    for (const level of [1, 2] as const) {
+      if (spare <= 0) break;
+      p.timeline = p.timeline.filter((t, i) => !(spare > 0 && t.importance === level && i < p.timeline.length - 40 && spare--));
+    }
+  }
+}
+
 export const PHASES: [string, (S: Sim, mind: Mind) => void][] = [
   ['grief', (S) => updateGrief(S)], //                 what is being carried
   ['psychology', (S) => updatePsychology(S)], //       1  psychological conditions
@@ -122,7 +140,7 @@ export const PHASES: [string, (S: Sim, mind: Mind) => void][] = [
   ['news', (S) => circulate(S)], //                    word travels one step
   ['memory', (S) => fadeMemories(S)],
   ['chronicle', (S) => chronicle(S)], //               what history will keep
-  ['record', (S) => recordDay(S)], //                  11 the record
+  ['record', (S) => (recordDay(S), trimTimelines(S))], // 11 the record
 ];
 
 export function stepDay(w: World, mind: Mind = ruleMind) {

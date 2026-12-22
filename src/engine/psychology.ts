@@ -49,7 +49,8 @@ export function updatePsychology(S: Sim) {
     const jitter = () => rng.gauss() * (0.6 + neuro * 1.6);
     m.loneliness = clamp(lerp(m.loneliness, tLonely, 0.07) + jitter());
     m.stress = clamp(lerp(m.stress, tStress, 0.08) + jitter());
-    m.happiness = clamp(lerp(m.happiness, tHappy, 0.08) + jitter());
+    // Deep grief puts a ceiling on happiness, whatever else is going well.
+    m.happiness = clamp(lerp(m.happiness, Math.min(tHappy, 100 - grief * 0.6), grief > 40 ? 0.14 : 0.08) + jitter());
     m.confidence = clamp(lerp(m.confidence, tConf, 0.06) + jitter() * 0.6);
     m.satisfaction = clamp(lerp(m.satisfaction, tSat, 0.06) + jitter() * 0.5);
     m.motivation = clamp(lerp(m.motivation, tMot, 0.06) + jitter() * 0.5);

@@ -3,9 +3,10 @@ import { createWorld } from '../engine/generator';
 import { clearWorld, loadWorld, saveWorld } from '../engine/persistence';
 import { randomSeedWord } from '../engine/rng';
 import { stepDay } from '../engine/simulation';
+import type { ExperimentResult } from '../engine/experiment';
 import type { World } from '../engine/types';
 
-export type ViewKey = 'society' | 'individuals' | 'relationships' | 'observatory' | 'archive' | 'god' | 'guide';
+export type ViewKey = 'society' | 'individuals' | 'relationships' | 'observatory' | 'archive' | 'god' | 'lab' | 'guide';
 export const VIEWS: { key: ViewKey; numeral: string; title: string; short: string; blurb: string }[] = [
   { key: 'society', numeral: 'I', title: 'The Society', short: 'Society', blurb: 'Overview of the population' },
   { key: 'individuals', numeral: 'II', title: 'Individuals', short: 'People', blurb: 'Character directory' },
@@ -13,6 +14,7 @@ export const VIEWS: { key: ViewKey; numeral: string; title: string; short: strin
   { key: 'observatory', numeral: 'IV', title: 'Observatory', short: 'Observe', blurb: 'Statistics and intelligence' },
   { key: 'archive', numeral: 'V', title: 'Event Archive', short: 'Archive', blurb: 'Historical developments' },
   { key: 'god', numeral: 'VI', title: 'God Mode', short: 'God', blurb: 'Controls and interventions' },
+  { key: 'lab', numeral: 'VII', title: 'Laboratory', short: 'Lab', blurb: 'Comparative experiments' },
 ];
 
 /** Milliseconds per simulated day at each speed. */
@@ -39,6 +41,9 @@ interface SimStore {
   /** The individual currently under God Mode's hand. */
   subjectId: string | null;
   savedAt: number;
+  /** Experiments run this session, newest first. Kept apart from the society itself. */
+  experiments: ExperimentResult[];
+  addExperiment: (x: ExperimentResult) => void;
   step: (days?: number) => void;
   setRunning: (on: boolean) => void;
   setSpeed: (i: number) => void;
@@ -61,6 +66,10 @@ export const useSim = create<SimStore>((set, get) => ({
   selectedId: null,
   subjectId: null,
   savedAt: 0,
+  experiments: [],
+  addExperiment(x) {
+    set((s) => ({ experiments: [x, ...s.experiments].slice(0, 6) }));
+  },
 
   step(days = 1) {
     const { world } = get();

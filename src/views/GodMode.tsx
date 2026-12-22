@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { alivePeople } from '../engine/core';
 import { OCCUPATIONS, PHASE_LABEL, TEMPERAMENTS } from '../engine/data';
-import { banish, bind, customEvent, decreePhase, grantMoney, stimulus, summon, trigger, type Trigger } from '../engine/god';
+import { REMOVAL_INFO, bind, customEvent, decreePhase, grantMoney, remove, stimulus, summon, trigger, type RemovalMode, type Trigger } from '../engine/god';
 import { randomSeedWord } from '../engine/rng';
 import type { EconomicPhase, MoodKey } from '../engine/types';
 import { useSim, useWorld } from '../store/useSim';
@@ -71,7 +71,7 @@ export function GodMode() {
 
   const [amount, setAmount] = useState(500);
   const [otherId, setOtherId] = useState('');
-  const [confirmBanish, setConfirmBanish] = useState(false);
+  const [removal, setRemoval] = useState<RemovalMode | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [seed, setSeed] = useState('');
   const [nc, setNc] = useState({ name: '', age: 30, occupation: '', temperament: '', wealth: 600 });
@@ -260,31 +260,49 @@ export function GodMode() {
                 </div>
               </div>
 
-              <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-4">
-                <span className="text-xs text-mute">Remove {subject.first} from the world entirely. Their history remains in the record.</span>
-                {confirmBanish ? (
-                  <span className="flex gap-2">
-                    <Btn small tone="ghost" onClick={() => setConfirmBanish(false)}>
-                      Cancel
-                    </Btn>
-                    <Btn
-                      small
-                      tone="danger"
-                      onClick={() => {
-                        const name = subject.name;
-                        intervene((x) => banish(x, subject.id));
-                        setConfirmBanish(false);
-                        setSubject('');
-                        done(`${name} is gone`);
-                      }}
+              <div className="mt-4 border-t border-line pt-4" data-testid="removal">
+                <div className="label mb-2">Remove {subject.first} from the world</div>
+                <p className="mb-2.5 text-xs leading-snug text-mute">There are four ways for someone to be gone, and the people left behind respond to each differently.</p>
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {(Object.keys(REMOVAL_INFO) as RemovalMode[]).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      data-removal={m}
+                      aria-pressed={removal === m}
+                      onClick={() => setRemoval(removal === m ? null : m)}
+                      className={`rounded-[3px] border px-3 py-2 text-left transition-colors ${removal === m ? 'border-bad/70 bg-bad/10' : 'border-line bg-raise hover:border-edge'}`}
                     >
-                      Remove {subject.first}
-                    </Btn>
-                  </span>
-                ) : (
-                  <Btn small tone="danger" onClick={() => setConfirmBanish(true)}>
-                    Remove…
-                  </Btn>
+                      <span className="block text-[13px] font-medium">{REMOVAL_INFO[m].label}</span>
+                      <span className="mt-0.5 block text-[11px] leading-snug text-mute">{REMOVAL_INFO[m].note}</span>
+                    </button>
+                  ))}
+                </div>
+                {removal && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-xs text-dim">
+                      {REMOVAL_INFO[removal].label}: this cannot be undone.
+                    </span>
+                    <span className="flex gap-2">
+                      <Btn small tone="ghost" onClick={() => setRemoval(null)}>
+                        Cancel
+                      </Btn>
+                      <Btn
+                        small
+                        tone="danger"
+                        onClick={() => {
+                          const name = subject.name;
+                          const mode = removal;
+                          intervene((x) => remove(x, subject.id, mode));
+                          setRemoval(null);
+                          setSubject('');
+                          done(mode === 'death' ? `${name} has died` : mode === 'disappearance' ? `${name} has vanished` : mode === 'obliterate' ? 'The record has been amended' : `${name} is gone`);
+                        }}
+                      >
+                        Confirm — {REMOVAL_INFO[removal].label.toLowerCase()}
+                      </Btn>
+                    </span>
+                  </div>
                 )}
               </div>
             </>

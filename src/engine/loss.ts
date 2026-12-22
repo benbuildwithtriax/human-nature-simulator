@@ -90,7 +90,7 @@ export function bereave(S: Sim, gone: Person, cause: LossCause): Bereavement {
       addGrief(o, g);
       mood(o, 'stress', -release * 0.25);
       mood(o, 'happiness', release * 0.1);
-      remember(S, o, 'relief', gone, cause === 'death' ? `${gone.name}, ${a(role)} ${role}, died — and it felt like a weight lifting.` : `${gone.name}, ${a(role)} ${role}, was suddenly gone — and it felt like a weight lifting.`, release);
+      remember(S, o, 'relief', gone, cause === 'death' ? `${gone.name}, ${mine(role)}, died — and it felt like a weight lifting.` : `${gone.name}, ${mine(role)}, was suddenly gone — and it felt like a weight lifting.`, release);
       o.timeline.push({ day: w.day, text: `${gone.name} — ${o.first}’s ${role} — is gone. ${o.first} shows more relief than sorrow.`, category: 'personal', importance: 2 });
       out.relieved.push(o);
       continue;
@@ -120,10 +120,10 @@ export function bereave(S: Sim, gone: Person, cause: LossCause): Bereavement {
     mood(o, 'loneliness', intensity * (bondW ? 0.4 : 0.15));
     const text =
       cause === 'death'
-        ? `Lost ${gone.name}, ${a(role)} ${role}, who died on day ${w.day}.`
+        ? `Lost ${gone.name}, ${mine(role)}, who died on day ${w.day}.`
         : cause === 'departure'
-          ? `${gone.name}, ${a(role)} ${role}, left town for good.`
-          : `${gone.name}, ${a(role)} ${role}, was gone one morning without a word of explanation.`;
+          ? `${gone.name}, ${mine(role)}, left town for good.`
+          : `${gone.name}, ${mine(role)}, was gone one morning without a word of explanation.`;
     remember(S, o, 'bereavement', gone, text, intensity + 10);
     o.timeline.push({
       day: w.day,
@@ -142,7 +142,8 @@ export function bereave(S: Sim, gone: Person, cause: LossCause): Bereavement {
   return out;
 }
 
-const a = (role: string) => (/^[aeiou]/.test(role) ? 'an' : 'a');
+/** "their wife", "a close friend", "an acquaintance": a spouse or sweetheart is one's own; the rest are one of several. */
+const mine = (role: string) => (/wife|husband|spouse|sweetheart|mentor|protégé|employer|dearest/.test(role) ? `their ${role}` : `${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`);
 
 function addGrief(p: Person, g: Grief) {
   p.griefs.push(g);

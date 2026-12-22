@@ -1,9 +1,13 @@
 /** Headless soak test: run societies for a long time and check the engine's invariants. */
 import { alivePeople, aliveBusinesses, totalMoney } from '../src/engine/core';
 import { createWorld } from '../src/engine/generator';
-import { banish, customEvent, decreePhase, grantMoney, summon, trigger } from '../src/engine/god';
+import { banish, customEvent, decreePhase, grantMoney, remove, summon, trigger } from '../src/engine/god';
 import { stepDay } from '../src/engine/simulation';
-import type { World } from '../src/engine/types';
+import { REVEAL_AT } from '../src/engine/inner';
+import { MEMORY_CAP } from '../src/engine/memory';
+import { RECENT_TRACES, TIMELINE_CAP } from '../src/engine/simulation';
+import { TRACED_DECISIONS } from '../src/engine/core';
+import { DRIVE_KEYS, type World } from '../src/engine/types';
 
 const DAYS = Number(process.argv[2] ?? 400);
 const seeds = process.argv.slice(3).length ? process.argv.slice(3) : ['alpha', 'beta', 'gamma'];
@@ -30,6 +34,25 @@ function check(w: World) {
       else if (!b.ownerIds.includes(p.id) && !b.employeeIds.includes(p.id)) fail(`day ${w.day}: ${p.name} not on the books of ${b.name}`);
     }
     if (p.partnerId && w.people[p.partnerId].partnerId !== p.id) fail(`day ${w.day}: ${p.name} partner mismatch`);
+    if (p.partnerId && !w.people[p.partnerId].alive) fail(`day ${w.day}: ${p.name} is still partnered to someone who is gone`);
+    if (p.memories.length > MEMORY_CAP) fail(`day ${w.day}: ${p.name} holds ${p.memories.length} memories (cap ${MEMORY_CAP})`);
+    for (const m of p.memories) {
+      if (!Number.isFinite(m.strength) || m.strength < 0 || m.strength > 100) fail(`day ${w.day}: ${p.name} memory strength ${m.strength}`);
+      if (m.about && !w.people[m.about]) fail(`day ${w.day}: ${p.name} remembers someone who never existed (${m.about})`);
+    }
+    for (const g of p.griefs) {
+      if (!w.people[g.about]) fail(`day ${w.day}: ${p.name} grieves someone not on record`);
+      else if (w.people[g.about].alive) fail(`day ${w.day}: ${p.name} grieves ${w.people[g.about].name}, who is alive`);
+      if (!Number.isFinite(g.intensity) || g.intensity < 0 || g.intensity > 100.01) fail(`day ${w.day}: ${p.name} grief ${g.intensity}`);
+    }
+    for (const k of DRIVE_KEYS) {
+      const v = p.inner.drives[k];
+      if (!Number.isFinite(v) || v < 0 || v > 100) fail(`day ${w.day}: ${p.name} drive ${k}=${v}`);
+      if (p.inner.revealed[k] && p.inner.evidence[k] < REVEAL_AT) fail(`day ${w.day}: ${p.name}'s ${k} revealed without evidence`);
+    }
+    if (p.recent.length > RECENT_TRACES) fail(`day ${w.day}: ${p.name} keeps ${p.recent.length} recent traces`);
+    if (p.decisions.filter((d) => d.trace).length > TRACED_DECISIONS) fail(`day ${w.day}: ${p.name} keeps too many traced decisions`);
+    if (p.timeline.length > TIMELINE_CAP + 60) fail(`day ${w.day}: ${p.name}'s timeline has grown to ${p.timeline.length}`);
   }
   for (const b of aliveBusinesses(w)) {
     if (!Number.isFinite(b.cash) || b.cash < -0.01) fail(`day ${w.day}: ${b.name} cash ${b.cash}`);
@@ -39,6 +62,18 @@ function check(w: World) {
   for (const k in w.rels) {
     const r = w.rels[k];
     if (![r.affinity, r.trustAB, r.trustBA, r.romance].every(Number.isFinite)) fail(`day ${w.day}: rel ${k} NaN`);
+    if (r.bond !== 'none' && (!w.people[r.a].alive || !w.people[r.b].alive)) fail(`day ${w.day}: rel ${k} still bonded though one of them is gone`);
+  }
+  if (w.news.length > 60) fail(`day ${w.day}: ${w.news.length} stories in circulation`);
+  for (const n of w.news) if (n.hop > 3 || w.day - n.day > 15) fail(`day ${w.day}: a story has outlived its bounds (hop ${n.hop}, age ${w.day - n.day})`);
+  if (w.chronicle.length > 400) fail(`day ${w.day}: chronicle has ${w.chronicle.length} entries`);
+  const inCircle = new Set<string>();
+  for (const c of w.circles) {
+    if (c.members.length < 3 || !c.members.includes(c.leaderId)) fail(`day ${w.day}: malformed circle ${c.id}`);
+    for (const id of c.members) {
+      if (inCircle.has(id)) fail(`day ${w.day}: ${id} is in two circles`);
+      inCircle.add(id);
+    }
   }
 }
 
@@ -126,6 +161,20 @@ for (const seed of seeds) {
   }
   customEvent(w, { title: 'Comet', text: 'A comet.', targets: 'all', mood: { happiness: 10, stress: -5 }, wealth: 50, reputation: 1, trust: 5 });
   customEvent(w, { title: 'Curse', text: 'A curse.', targets: [ids[3]], mood: { happiness: -30 }, wealth: -100000, reputation: -20, trust: 0 });
+  // Every kind of removal, against people with ties, with the books checked after each.
+  const tied = () => alivePeople(w).filter((p) => !p.office).sort((x, y) => y.timeline.length - x.timeline.length);
+  for (const mode of ['death', 'disappearance', 'erase', 'obliterate'] as const) {
+    const p = tied()[0];
+    const partner = p.partnerId;
+    remove(w, p.id, mode);
+    check(w);
+    if (mode === 'obliterate' ? !!w.people[p.id] : w.people[p.id].alive) fail(`removal by ${mode} did not take`);
+    if (partner && w.people[partner].partnerId) fail(`${mode}: the partner left behind is still attached`);
+    for (let i = 0; i < 6; i++) {
+      stepDay(w);
+      check(w);
+    }
+  }
   // Banish the leader and a business owner, then keep going.
   if (w.politics.leaderId) banish(w, w.politics.leaderId);
   const owner = aliveBusinesses(w)[0]?.ownerIds[0];

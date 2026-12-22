@@ -11,11 +11,14 @@ npm install
 npm run dev      # open the printed localhost URL
 npm run build    # production build in dist/ (what Vercel deploys)
 npm run soak     # headless engine test: 400 simulated days × 3 seeds + invariants
+npm run behaviour  # statistical tests of behaviour across 8 seeded societies (-- quick for 4)
+npm run e2e        # browser tests against the production build (needs Chrome or Edge)
+npm run profile    # time per daily phase, and growth of everything that accumulates
 ```
 
-Keyboard: `Space` run/pause · `→` one day · `1`–`6` switch section · `Esc` close dossier.
+Keyboard: `Space` run/pause · `→` one day · `1`–`7` switch section · `?` guide · `Esc` close dossier.
 
-## The six sections
+## The seven sections
 
 | | Section | What it shows |
 |---|---|---|
@@ -25,6 +28,9 @@ Keyboard: `Space` run/pause · `→` one day · `1`–`6` switch section · `Esc
 | IV | **Observatory** | Indicators over time, leaderboards, wealth distribution, live activity |
 | V | **Event Archive** | Searchable, filterable history of everything notable |
 | VI | **God Mode** | Time controls, economic decrees, crises, opportunities, per-person interventions, custom events, reset |
+| VII | **Laboratory** | Copies of one society run side by side with different interventions, and compared |
+
+A dossier's **Mind** tab shows what a person remembers, what they are grieving and which private motives their behaviour has revealed; any decision under **Life** can be opened to see how it was scored. See [docs/EVOLUTION.md](docs/EVOLUTION.md) for the full account of these systems and how they were verified.
 
 ## How the simulation works
 

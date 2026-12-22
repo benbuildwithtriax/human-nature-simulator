@@ -4,10 +4,12 @@ import { SPEEDS, VIEWS, useSim, type ViewKey } from '../store/useSim';
 const CONTENTS = [
   ['how', 'How it works'],
   ['day', 'One simulated day'],
-  ['sections', 'The six sections'],
+  ['sections', 'The seven sections'],
+  ['minds', 'Minds, memory and loss'],
   ['controls', 'Controls'],
   ['run', 'Running a simulation'],
   ['god', 'God Mode in detail'],
+  ['lab', 'The Laboratory'],
   ['know', 'Worth knowing'],
 ] as const;
 
@@ -16,8 +18,9 @@ const SECTION_NOTES: Record<string, string> = {
   individuals: 'A directory of every character. Search by name, trade or temperament, and sort.',
   relationships: 'The social network. Choose which kinds of tie are shown, then click a person or a connection to inspect it.',
   observatory: 'Statistics: eight indicators, charts over time, the distribution of wealth, leaderboards and a live activity feed.',
-  archive: 'The full history. Search it, and filter by person, category and importance.',
+  archive: 'The full history. Search it, and filter by person, category and importance. Its Chronicle tab keeps only the turning points.',
   god: 'All your controls and interventions.',
+  lab: 'Comparative experiments: copies of one society run side by side, each with a different intervention.',
 };
 
 function Chapter({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -122,7 +125,7 @@ export function Guide() {
           />
         </Chapter>
 
-        <Chapter id="sections" title="The six sections">
+        <Chapter id="sections" title="The seven sections">
           <Terms
             items={VIEWS.map((v) => [
               <span key={v.key} className="flex items-baseline gap-2">
@@ -140,6 +143,34 @@ export function Guide() {
               ['Profile', 'Current state, personality, ambitions, finances and their record.'],
               ['Relationships', 'Every tie, with affinity and the trust each side holds in the other.'],
               ['Chronicle', 'Significant decisions with the reasons behind them, recent interactions and a life timeline.'],
+            ]}
+          />
+        </Chapter>
+
+        <Chapter id="minds" title="Minds, memory and loss">
+          <p>
+            Open anyone’s dossier and choose <B>Mind</B>. What you see there is what the simulation itself uses to decide what that person does next.
+          </p>
+          <Terms
+            items={[
+              [
+                'Memories',
+                'People remember what was done to them and for them: a betrayal, a loan, a rejection, a kindness in a bad week. Slight memories fade within a season; defining ones barely fade at all. A memory acted on, or added to, grows stronger. Someone swindled once is slower to trust anyone, and trust in the person who did it does not simply grow back.',
+              ],
+              [
+                'Private motivations',
+                'Everyone has seven hidden drives — for recognition, security, control, belonging; envy; fear of failure; moral boundaries. You are told none of them. Each is revealed only once that person’s own choices have been visibly moved by it several times. Until then it appears in their reasoning as “something unspoken”.',
+              ],
+              [
+                'Why did they do that?',
+                'Under Life, any decision can be opened. The inspector shows what drew them to the choice, what held them back, which memories weighed, how they stood with the other person, what else they considered and how likely each was, and what actually changed that day. These are the numbers the choice was made from — not an explanation written afterwards.',
+              ],
+              [
+                'Loss',
+                'When someone dies or vanishes, each person who knew them responds according to the bond they actually had. A devoted spouse grieves for most of a year; a marriage gone cold, much less; a hostile one may bring relief. Grief lowers mood, changes what people do with their days, eases faster among friends, and ends in adaptation rather than forgetting.',
+              ],
+              ['Word of mouth', 'A wrong or a kindness is known first only to those involved. It reaches friends the next day, their friends the day after, and fades within three steps. Reputations shift as the story travels.'],
+              ['Circles', 'Groups of three or more who count one another among their closest friends. Nobody is assigned to one. A circle’s leader can deliver its votes, which is why candidates court them.'],
             ]}
           />
         </Chapter>
@@ -227,8 +258,16 @@ export function Guide() {
               [
                 'An individual',
                 <>
-                  Choose a subject, then give or take money, bind them to another person (<B>Befriend</B>, <B>Enamour</B>, <B>Estrange</B>), or remove them from the society. The “Intervene” link in a dossier brings you
-                  here with that person already chosen.
+                  Choose a subject, then give or take money, bind them to another person (<B>Befriend</B>, <B>Enamour</B>, <B>Estrange</B>), or remove them. The “Intervene” link in a dossier brings you here with that
+                  person already chosen.
+                </>,
+              ],
+              [
+                'Four ways to be gone',
+                <>
+                  <B>Death</B>: known and final; the estate passes to a spouse or closest companion, and those who loved them mourn. <B>Disappearance</B>: nobody knows; their money is held in trust, people search and
+                  speculate, and hope fades slowly. <B>Erasure, records kept</B>: gone by your hand, with their money; everyone remembers and feels the absence, but nobody searches. <B>Complete erasure</B>: every trace is
+                  removed — relationships, memories, events, mentions in other people’s histories — so nobody reacts, because nobody remembers.
                 </>,
               ],
               ['A new character', 'Set a name, age, occupation, temperament and starting wealth — or introduce a wholly random stranger.'],
@@ -239,10 +278,28 @@ export function Guide() {
           />
         </Chapter>
 
+        <Chapter id="lab" title="The Laboratory">
+          <p>
+            God Mode changes the one town you are watching, so you never see what would have happened otherwise. The <Go to="lab">Laboratory</Go> answers that: it copies a society two to four times, applies a different
+            intervention to each copy, runs them all forward, and sets the results side by side.
+          </p>
+          <Terms
+            items={[
+              ['Starting point', 'Either your town exactly as it stands today — with all its history, grudges and debts — or a newly generated one from a seed you choose.'],
+              ['Societies', 'Give each a name and a list of interventions with the day they happen. Leave one with none: that is your control.'],
+              ['Results', 'A table of outcomes with the difference from the first society, a chart of any measure over time, what happened in each, and the day on which each first departed from the control.'],
+              ['Reproducible', 'The same design always gives the same result, to the last coin. Each society’s fingerprint is shown so you can check.'],
+              ['Independent', 'Every copy is separate. Nothing an experiment does can reach another copy, or your town.'],
+              ['A caution', 'One run mixes the effect of your intervention with the chain of chance it sets off. Before believing a difference, try the same design on a few other seeds.'],
+              ['Export', 'Save the results as JSON, or the day-by-day series as CSV.'],
+            ]}
+          />
+        </Chapter>
+
         <Chapter id="know" title="Worth knowing">
           <Terms
             items={[
-              ['Experiments', 'Because seeds are reproducible, you can run a world untouched to day 300, note the outcome, reset with the same seed, intervene once, and compare.'],
+              ['Older saves', 'A society saved before memories and motives existed is upgraded when it loads. Its people start with no memories, and with the private drives they would always have had.'],
               [
                 'Character tells',
                 'Traits show in outcomes, not only in choices. The outgoing end up with more friends and influence; the conscientious gain more skill and wealth, and break fewer promises.',

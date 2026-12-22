@@ -5,11 +5,13 @@ import { SPEEDS, VIEWS, useSim, useWorld } from './store/useSim';
 import { Dossier } from './ui/Dossier';
 import { linkNames } from './ui/Feed';
 import { Transport } from './ui/Transport';
+import { Welcome } from './ui/Welcome';
 import { CATEGORY_COLOR } from './ui/primitives';
 import { Archive } from './views/Archive';
 import { GodMode } from './views/GodMode';
 import { Guide } from './views/Guide';
 import { Individuals } from './views/Individuals';
+import { Laboratory } from './views/Laboratory';
 import { Observatory } from './views/Observatory';
 import { Relationships } from './views/Relationships';
 import { Society } from './views/Society';
@@ -43,7 +45,7 @@ function useClock() {
         s.setRunning(!s.running);
       } else if (e.key === '.' || e.key === 'ArrowRight') s.step(1);
       else if (e.key === 'Escape') s.select(null);
-      else if (/^[1-6]$/.test(e.key)) s.setView(VIEWS[Number(e.key) - 1].key);
+      else if (/^[1-7]$/.test(e.key)) s.setView(VIEWS[Number(e.key) - 1].key);
       else if (e.key === '?') s.setView('guide');
     };
     window.addEventListener('keydown', onKey);
@@ -73,10 +75,10 @@ function Nav() {
                 type="button"
                 onClick={() => setView(v.key)}
                 aria-current={on ? 'page' : undefined}
-                className={`group relative flex w-full items-center gap-3 px-2 py-2.5 text-left transition-colors max-lg:flex-col max-lg:gap-0.5 lg:px-5 ${on ? 'bg-raise text-fg' : 'text-dim hover:bg-raise/50 hover:text-fg'}`}
+                className={`group relative flex w-full items-center gap-3 px-1 py-2.5 text-left transition-colors max-lg:flex-col max-lg:gap-0.5 lg:px-5 ${on ? 'bg-raise text-fg' : 'text-dim hover:bg-raise/50 hover:text-fg'}`}
               >
                 <span className={`absolute bg-gold transition-opacity max-lg:inset-x-0 max-lg:top-0 max-lg:h-0.5 lg:inset-y-0 lg:left-0 lg:w-0.5 ${on ? 'opacity-100' : 'opacity-0'}`} />
-                <span className={`num w-6 text-center text-[11px] lg:text-right ${on ? 'text-gold' : 'text-mute'}`}>{v.numeral}</span>
+                <span className={`num w-6 text-center text-[10px] lg:text-right lg:text-[11px] ${on ? 'text-gold' : 'text-mute'}`}>{v.numeral}</span>
                 <span className="min-w-0">
                   <span className="hidden truncate text-[13px] font-medium tracking-wide lg:block">{v.title}</span>
                   <span className="block text-[10px] font-medium tracking-wide lg:hidden">{v.short}</span>
@@ -111,7 +113,7 @@ function Nav() {
           <span className="label">Record</span>
           <span className="num text-dim">{savedAt ? `saved ${new Date(savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : 'in memory'}</span>
         </div>
-        <div className="pt-2 leading-snug">Space run / pause · → one day · 1–6 sections · ? guide</div>
+        <div className="pt-2 leading-snug">Space run / pause · → one day · 1–7 sections · ? guide</div>
       </div>
     </nav>
   );
@@ -136,13 +138,15 @@ function TopBar() {
         </div>
         {h && (
           <div className="hidden items-center gap-5 border-l border-line pl-5 xl:flex">
-            {[
-              ['Pop.', h.population],
-              ['Happiness', Math.round(h.happiness)],
-              ['Stability', Math.round(h.stability)],
-              ['Economy', Math.round(h.economy)],
-            ].map(([l, v]) => (
-              <div key={l} className="flex items-baseline gap-1.5">
+            {(
+              [
+                ['Pop.', h.population, 'People living in the town today.'],
+                ['Happiness', Math.round(h.happiness), 'Average happiness, 0–100. Follows from security, company, standing and what each person is carrying.'],
+                ['Stability', Math.round(h.stability), 'Social stability, 0–100. Falls with hostility, hardship, unemployment and distrust.'],
+                ['Economy', Math.round(h.economy), 'Economic health, 0–100. Employment, trading firms, and how many can cover the cost of living.'],
+              ] as const
+            ).map(([l, v, tip]) => (
+              <div key={l} className="flex cursor-help items-baseline gap-1.5" title={tip}>
                 <span className="label">{l}</span>
                 <span className="num text-[13px]">{v}</span>
               </div>
@@ -215,11 +219,13 @@ export default function App() {
             {view === 'observatory' && <Observatory />}
             {view === 'archive' && <Archive />}
             {view === 'god' && <GodMode />}
+            {view === 'lab' && <Laboratory />}
             {view === 'guide' && <Guide />}
           </div>
         </main>
       </div>
       <Dossier />
+      <Welcome />
     </div>
   );
 }

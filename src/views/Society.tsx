@@ -213,6 +213,35 @@ export function Society() {
             )}
           </Panel>
 
+          <Panel title="Circles" aside={<span title="Groups of three or more who count one another among their closest friends. Nobody is assigned to one.">{w.circles.length} formed</span>}>
+            {!w.circles.length ? (
+              <Empty>No close circles have formed yet.</Empty>
+            ) : (
+              <ul className="space-y-2.5">
+                {w.circles.slice(0, 6).map((c) => (
+                  <li key={c.id} className="text-[13px]">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span>
+                        <Who person={w.people[c.leaderId]} className="font-medium" /> <span className="text-xs text-mute">leads {c.members.length}</span>
+                      </span>
+                      {c.backs && w.people[c.backs] && (
+                        <span className="text-xs text-dim">
+                          backing <Who person={w.people[c.backs]} full={false} />
+                        </span>
+                      )}
+                    </div>
+                    <div className="truncate text-xs text-mute">
+                      {c.members
+                        .filter((id) => id !== c.leaderId)
+                        .map((id) => w.people[id]?.first)
+                        .join(', ')}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+
           <Panel title="Economic climate" aside={<span>{PHASE_LABEL[e.phase]}</span>}>
             <dl className="grid grid-cols-2 gap-x-5 gap-y-3 text-[13px]">
               {[

@@ -332,7 +332,7 @@ export function survey(S: Sim, p: Person): Choice[] {
   } else if (p.partnerId) {
     const x = rels.find((y) => y.o.id === p.partnerId);
     if (x && !p.married && x.r.romance > 78 && w.day - x.r.bondDay > 18) add('propose', 0.7, [f(`devotion to ${x.o.first}`, 'bond', 0), t('impulsiveness', 0.2)], { target: x.o });
-    if (x) add('court', 0.3, [t('agreeableness', 0.3), t('emotionalIntelligence', 0.25), f(`devotion to ${x.o.first}`, 'bond', p.married ? -0.1 : 0.15)], { target: x.o });
+    if (x) add('court', 0.3, [t('agreeableness', 0.3), t('emotionalIntelligence', 0.25), p.married ? f('the settled habits of marriage', 'situation', -0.1) : f(`devotion to ${x.o.first}`, 'bond', 0.15)], { target: x.o });
   }
 
   // --- Work & learning -------------------------------------------------

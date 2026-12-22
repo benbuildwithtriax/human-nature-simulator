@@ -6,7 +6,7 @@ import { chooseLongGoal, chooseShortGoal } from './goals';
 import { GRIEF_STYLE_TEXT, bereave, closestHeir } from './loss';
 import { remember } from './memory';
 import { bump, detachPerson } from './relationships';
-import type { EconomicPhase, EventCategory, LossCause, Opportunity, Person, Trace } from './types';
+import { DRIVE_KEYS, type EconomicPhase, type EventCategory, type LossCause, type Opportunity, type Person, type Trace } from './types';
 
 const cat = (divine: boolean, c: EventCategory): EventCategory => (divine ? 'divine' : c);
 
@@ -407,6 +407,7 @@ export function obliterate(S: Sim, p: Person): number {
     amended++;
   }
   const named = (t: string) => t.includes(p.name);
+  const regoal: [Person, 'short' | 'long'][] = [];
   // First names are unique within a town, so a reasoning trace that mentions one mentions this person.
   const word = new RegExp(`(^|[^A-Za-z])${p.first}([^A-Za-z]|$)`);
   const touches = (t: Trace) => t.targetId === p.id || t.aboutId === p.id || t.factors.some((x) => word.test(x.label)) || t.memories.some((x) => word.test(x.text)) || (t.outcome ? word.test(JSON.stringify(t.outcome)) : false);
@@ -423,7 +424,12 @@ export function obliterate(S: Sim, p: Person): number {
     o.interactions = o.interactions.filter((x) => x.withId !== p.id);
     o.recent = o.recent.filter((t) => !touches(t));
     amended += n0 - (o.memories.length + o.griefs.length + o.timeline.length + o.decisions.length + o.interactions.length);
-    for (const h of ['short', 'long'] as const) if (o.goals[h].ref === p.id) delete o.goals[h].ref;
+    for (const h of ['short', 'long'] as const) if (o.goals[h].ref === p.id || word.test(o.goals[h].label)) regoal.push([o, h]);
+    // What gave a private motive away may have been something done to the erased; the motive stays known, its occasion does not.
+    for (const k of DRIVE_KEYS) {
+      const r = o.inner.revealed[k];
+      if (r && word.test(r.by)) r.by = 'conduct no longer on record';
+    }
   }
   const e0 = w.events.length + w.chronicle.length;
   w.events = w.events.filter((e) => !e.actors.includes(p.id) && !named(e.text));
@@ -454,6 +460,8 @@ export function obliterate(S: Sim, p: Person): number {
       id,
       list.filter((r) => r.a !== p.id && r.b !== p.id),
     );
+  // An ambition that concerned them has lost its object; those who held one find another.
+  for (const [o, h] of regoal) o.goals[h] = h === 'short' ? chooseShortGoal(S, o) : chooseLongGoal(w, S.rng, o);
   return amended;
 }
 

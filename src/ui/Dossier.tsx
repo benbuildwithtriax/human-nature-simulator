@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { BASE_NEED, ownsBusiness } from '../engine/core';
 import { TRAIT_LABEL } from '../engine/data';
 import { REL_LABEL, strength, trustOf } from '../engine/relationships';
-import { MOOD_KEYS, TRAIT_KEYS, type Person, type Relationship, type World } from '../engine/types';
+import { MOOD_KEYS, TRAIT_KEYS, type Person, type Relationship, type Trace, type World } from '../engine/types';
 import { useSim, useWorld } from '../store/useSim';
 import { Sparkline } from './charts';
+import { Inspectable, MindTab, TraceCard, actionLabel } from './Mind';
 import { CATEGORY_COLOR, Chip, Empty, KIND_COLOR, Meter, MeterRow, Sigil, Who, crowns, fmt } from './primitives';
 
 const MOOD_LABEL: Record<string, string> = { happiness: 'Happiness', stress: 'Stress', confidence: 'Confidence', loneliness: 'Loneliness', satisfaction: 'Satisfaction', motivation: 'Motivation' };
@@ -189,9 +190,39 @@ function Relations({ w, p }: { w: World; p: Person }) {
   );
 }
 
+function RecentDay({ w, p, t }: { w: World; p: Person; t: Trace }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li>
+      <button type="button" onClick={() => setOpen((x) => !x)} aria-expanded={open} className="grid w-full grid-cols-[3.2rem_minmax(0,1fr)_auto] items-baseline gap-2 rounded px-1 py-1 text-left text-[13px] hover:bg-raise">
+        <span className="num text-[11px] text-mute">day {t.day}</span>
+        <span className="min-w-0 truncate">{actionLabel(w, t.action, t.targetId)}</span>
+        <span className="label">{open ? 'Hide ▴' : 'Why? ▾'}</span>
+      </button>
+      {open && (
+        <div className="mt-1.5 mb-2">
+          <TraceCard w={w} p={p} t={t} />
+        </div>
+      )}
+    </li>
+  );
+}
+
 function Chronicle({ w, p }: { w: World; p: Person }) {
   return (
     <>
+      {p.alive && p.recent.length > 0 && (
+        <>
+          <H aside="every choice, however ordinary">The last few days</H>
+          <p className="mb-2 text-[12px] leading-snug text-mute">Open any day to see what {p.first} weighed, what tipped it, and what came of it.</p>
+          <ul className="space-y-1.5">
+            {[...p.recent].reverse().map((t) => (
+              <RecentDay key={t.day} w={w} p={p} t={t} />
+            ))}
+          </ul>
+        </>
+      )}
+
       <H aside={`${p.decisions.length} recorded`}>Significant decisions</H>
       {!p.decisions.length && <Empty>No decisions of consequence yet.</Empty>}
       <ul className="space-y-2.5">
@@ -201,7 +232,7 @@ function Chronicle({ w, p }: { w: World; p: Person }) {
           .map((d, i) => (
             <li key={i} className="grid grid-cols-[3.2rem_minmax(0,1fr)] gap-2 text-[13px]">
               <span className="num pt-0.5 text-[11px] text-mute">day {d.day}</span>
-              <div>
+              <Inspectable w={w} p={p} t={d.trace}>
                 <div className="leading-snug">{d.text}</div>
                 <div className="mt-1 flex flex-wrap gap-1">
                   {d.drivers.map((x) => (
@@ -210,7 +241,7 @@ function Chronicle({ w, p }: { w: World; p: Person }) {
                     </span>
                   ))}
                 </div>
-              </div>
+              </Inspectable>
             </li>
           ))}
       </ul>
@@ -253,7 +284,7 @@ export function Dossier() {
   const select = useSim((s) => s.select);
   const setView = useSim((s) => s.setView);
   const w = useWorld();
-  const [tab, setTab] = useState<'profile' | 'relations' | 'chronicle'>('profile');
+  const [tab, setTab] = useState<'profile' | 'mind' | 'relations' | 'chronicle'>('profile');
   const p = id ? w.people[id] : null;
   useEffect(() => {
     if (id && !w.people[id]) select(null);
@@ -262,8 +293,9 @@ export function Dossier() {
   const partner = p.partnerId ? w.people[p.partnerId] : null;
   const tabs = [
     ['profile', 'Profile'],
+    ['mind', 'Mind'],
     ['relations', 'Relationships'],
-    ['chronicle', 'Chronicle'],
+    ['chronicle', 'Life'],
   ] as const;
   return (
     <>
@@ -282,7 +314,7 @@ export function Dossier() {
                 {p.alive ? <span className="text-mute italic"> — {p.activity.charAt(0).toLowerCase() + p.activity.slice(1)}</span> : ''}
               </div>
               <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {!p.alive && <Chip color="var(--color-bad)">{p.departedWhy === 'died' ? `Died day ${p.departedDay}` : p.departedWhy === 'left' ? `Left day ${p.departedDay}` : `Removed day ${p.departedDay}`}</Chip>}
+                {!p.alive && <Chip color="var(--color-bad)">{p.departedWhy === 'died' ? `Died day ${p.departedDay}` : p.departedWhy === 'left' ? `Left day ${p.departedDay}` : p.departedWhy === 'vanished' ? `Missing since day ${p.departedDay}` : `Removed day ${p.departedDay}`}</Chip>}
                 {p.office && <Chip color="var(--color-gold)">Steward of {w.name}</Chip>}
                 {ownsBusiness(w, p) && <Chip color="var(--color-s-blue)">Proprietor</Chip>}
                 {p.alive && !p.job && <Chip color="var(--color-s-orange)">Unemployed</Chip>}
@@ -291,6 +323,8 @@ export function Dossier() {
                     {p.married ? 'Married to' : 'Courting'} <Who person={partner} full={false} />
                   </Chip>
                 )}
+                {p.alive && !partner && p.widowedDay !== undefined && <Chip color="var(--color-s-violet)">Widowed day {p.widowedDay}</Chip>}
+                {p.alive && p.griefs.some((g) => !g.relief && g.stage < 2 && g.intensity >= 25) && <Chip color="var(--color-s-violet)">In mourning</Chip>}
                 {p.hardship > 0 && <Chip color="var(--color-bad)">In hardship</Chip>}
               </div>
             </div>
@@ -312,7 +346,7 @@ export function Dossier() {
             ))}
           </dl>
           <div className="flex items-center justify-between">
-            <div className="flex gap-5" role="tablist">
+            <div className="flex gap-4 sm:gap-5" role="tablist">
               {tabs.map(([k, l]) => (
                 <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`-mb-px border-b-2 pb-2 text-[13px] transition-colors ${tab === k ? 'border-gold text-fg' : 'border-transparent text-mute hover:text-dim'}`}>
                   {l}
@@ -335,6 +369,7 @@ export function Dossier() {
         </header>
         <div className="flex-1 overflow-y-auto px-6 pt-4 pb-10" key={p.id + tab}>
           {tab === 'profile' && <Profile w={w} p={p} />}
+          {tab === 'mind' && <MindTab w={w} p={p} />}
           {tab === 'relations' && <Relations w={w} p={p} />}
           {tab === 'chronicle' && <Chronicle w={w} p={p} />}
         </div>
