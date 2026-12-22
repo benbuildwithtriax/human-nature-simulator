@@ -3,8 +3,9 @@
  * businesses, businesses pay wages, taxes and dividends, the treasury pays public salaries and
  * welfare, and the Commons Bank absorbs losses and funds contracts and windfalls.
  */
-import { BASE_NEED, aliveBusinesses, clamp, cr, emit, leaveJob, lerp, mood, recordDecision, tr, type Sim } from './core';
+import { BASE_NEED, aliveBusinesses, clamp, cr, emit, learn, leaveJob, lerp, mood, recordDecision, tr, type Sim } from './core';
 import { SECTOR_DEMAND } from './data';
+import { wageFor } from './generator';
 import { bump, ensureRel, trustOf } from './relationships';
 import type { Business, EconomicPhase, Person } from './types';
 
@@ -12,6 +13,9 @@ const PROPENSITY: Record<EconomicPhase, number> = { stable: 1, boom: 1.4, recess
 /** Share of household spending that never reaches local tills (hoarding, flight to safety). */
 const LEAK: Record<EconomicPhase, number> = { stable: 0, boom: 0, recession: 0.2, inflation: 0.05, collapse: 0.3, jobcrisis: 0.14, recovery: 0 };
 const PRICE_PRESSURE: Record<EconomicPhase, number> = { stable: 1, boom: 1.06, recession: 0.96, inflation: 1.32, collapse: 0.92, jobcrisis: 0.98, recovery: 1 };
+
+/** Share of the cost of living a firm must earn each proprietor to be worth keeping open. */
+const LIVING = 0.9;
 
 export function closeBusiness(S: Sim, b: Business, why: string) {
   const { w } = S;
@@ -70,7 +74,7 @@ function layOff(S: Sim, b: Business) {
   const { w } = S;
   const owner = w.people[b.ownerIds[0]];
   const staff = b.employeeIds.map((id) => w.people[id]);
-  const value = (p: Person) => p.skill + (w.rels[p.id < owner.id ? `${p.id}|${owner.id}` : `${owner.id}|${p.id}`]?.affinity ?? 0) * 0.5;
+  const value = (p: Person) => p.skill + p.traits.conscientiousness * 0.35 + (w.rels[p.id < owner.id ? `${p.id}|${owner.id}` : `${owner.id}|${p.id}`]?.affinity ?? 0) * 0.5;
   const out = staff.sort((x, y) => value(x) - value(y))[0];
   if (!out) return;
   leaveJob(w, out);
@@ -174,7 +178,8 @@ export function runEconomy(S: Sim) {
   if (!firms.length) {
     e.treasury += pool + publicSpend;
   } else {
-    const appeal = firms.map((b) => (20 + b.quality) * SECTOR_DEMAND[b.sector] * rng.range(0.85, 1.15) * (b.boostUntil > w.day ? b.boost : 1));
+    // More hands serve more customers: a staffed firm out-trades a one-person shop.
+    const appeal = firms.map((b) => (20 + b.quality) * SECTOR_DEMAND[b.sector] * rng.range(0.85, 1.15) * (b.boostUntil > w.day ? b.boost : 1) * Math.pow(1 + b.employeeIds.length, 0.6));
     // Firms in the same trade split that trade's custom.
     const perSector = new Map<string, number>();
     firms.forEach((b) => perSector.set(b.sector, (perSector.get(b.sector) ?? 0) + 1));
@@ -235,22 +240,27 @@ export function runEconomy(S: Sim) {
         owner.earnedToday += draw;
       }
 
-      // Strain builds when wages go unpaid or the cushion runs thin.
+      // Strain builds when wages go unpaid or the cushion runs thin — and, more slowly,
+      // when an established firm no longer earns its proprietors a living.
+      // A proprietor with staff to think of accepts a thinner living before cutting — the soft-hearted most of all.
+      const floor = b.employeeIds.length ? LIVING * (1.05 - tr(owner, 'empathy') * 0.7) : LIVING;
+      const thin = w.day - b.foundedDay > 45 && b.profit < need * owners.length * floor;
       if (unpaid || b.cash < bill * 3 || (b.profit < 0 && b.cash < need * 25)) b.strain += unpaid ? 2 : 1;
+      else if (thin) b.strain += 0.25;
       else b.strain = Math.max(0, b.strain - 1);
       if (e.phase === 'jobcrisis' && b.profit < need) b.strain += 0.6;
       if (b.strain >= 6 && b.employeeIds.length) {
         layOff(S, b);
         b.strain -= 3;
         b.openings = 0;
-      } else if ((b.strain >= 12 && !b.employeeIds.length && b.cash < need * 6) || b.cash < need * 0.5) {
-        closeBusiness(S, b, 'after weeks of losses');
+      } else if ((b.strain >= 12 && !b.employeeIds.length && (thin || b.cash < need * 6)) || b.cash < need * 0.5) {
+        closeBusiness(S, b, b.cash > need * 6 ? 'because it no longer paid a living' : 'after weeks of losses');
         return;
       }
 
       // Growing firms post openings.
-      const capacity = Math.floor(b.revenue / (need * 4.6));
-      if (!b.openings && b.strain === 0 && b.employeeIds.length < Math.min(capacity, 7) && b.profit > need * 2.4 && b.cash > reserve * 0.7 && e.phase !== 'recession' && e.phase !== 'collapse') b.openings = 1;
+      const capacity = Math.floor(b.revenue / (need * 3.4));
+      if (!b.openings && b.strain === 0 && b.employeeIds.length < Math.min(capacity, 7) && b.profit > need * owners.length * 1.75 && b.cash > reserve * 0.6 && e.phase !== 'recession' && e.phase !== 'collapse') b.openings = 1;
 
       const staffSkill = b.employeeIds.length ? b.employeeIds.reduce((s, id) => s + w.people[id].skill, 0) / b.employeeIds.length : owner.skill;
       const targetQ = 22 + owner.traits.conscientiousness * 0.25 + owner.traits.intelligence * 0.15 + owner.skill * 0.15 + staffSkill * 0.3;
@@ -304,7 +314,17 @@ export function runEconomy(S: Sim) {
   e.priceIndex += (target - e.priceIndex) * 0.03;
   e.wageIndex += (e.priceIndex - e.wageIndex) * 0.014;
 
-  for (const p of S.alive) p.income = lerp(p.income || p.earnedToday, p.earnedToday, 0.15);
+  // 7 — A day's work teaches something, most of all to the diligent; pay follows skill, in time.
+  for (const p of S.alive) {
+    if (p.job) {
+      learn(p, 0.004 + tr(p, 'conscientiousness') * 0.06);
+      if (p.job.wage > 0) {
+        const firm = p.job.employer === 'public' ? null : w.businesses[p.job.employer];
+        if (firm ? firm.strain < 2 : !e.austerity) p.job.wage += (wageFor(p.skill, p.job.grade) - p.job.wage) * 0.03;
+      }
+    } else if (p.record.daysUnemployed > 30) p.skill = Math.max(8, p.skill - 0.015);
+    p.income = lerp(p.income || p.earnedToday, p.earnedToday, 0.15);
+  }
 }
 
 export const baseNeed = BASE_NEED;

@@ -95,7 +95,8 @@ export const ruleMind: Mind = {
         picks.add(
           rng.weighted(
             friendly,
-            friendly.map((x) => x.r.affinity + 25 + (x.o.home === p.home ? 10 : 0)),
+            // Friendships need tending: those not seen lately come to mind first.
+            friendly.map((x) => (x.r.affinity + 25 + (x.o.home === p.home ? 10 : 0)) * (1 + Math.min(w.day - x.r.lastDay, 12) / 5)),
           ),
         );
       for (const x of picks) add('socialise', 0.02 + 1.0 * T('extraversion') + 0.6 * M('loneliness') + x.r.affinity / 250, [M('loneliness') > 0.6 ? 'loneliness' : 'sociable nature'], { target: x.o });
@@ -108,7 +109,7 @@ export const ruleMind: Mind = {
           strangers,
           strangers.map((x) => 1 + (x.home === p.home ? 2 : 0) + (x.sector === p.sector ? 1.5 : 0)),
         );
-        add('socialise', -0.1 + 0.8 * T('extraversion') + 0.45 * T('openness') + 0.45 * M('loneliness'), ['openness to new people'], { target: o });
+        add('socialise', -0.3 + 1.2 * T('extraversion') + 0.4 * T('openness') + 0.45 * M('loneliness'), ['openness to new people'], { target: o });
       }
     }
     const confidant = best(
@@ -159,7 +160,9 @@ export const ruleMind: Mind = {
     if (!owned && !p.office) {
       const climate = phase === 'boom' ? 0.15 : phase === 'recession' || phase === 'collapse' ? -0.25 : 0;
       // The shrewd notice a crowded market; the rest find out the hard way.
-      const crowded = Math.max(0, aliveBusinesses(w).length / S.alive.length - 0.24) * 5 * (0.3 + T('intelligence'));
+      const firms = aliveBusinesses(w);
+      const thriving = firms.length ? firms.filter((b) => b.profit > need * b.ownerIds.length).length / firms.length : 1;
+      const crowded = (Math.max(0, firms.length / S.alive.length - 0.22) * 6 + (1 - thriving) * 0.7) * (0.3 + T('intelligence'));
       if (p.wealth > cost * 1.15) add('foundBusiness', -0.36 + 0.55 * T('riskTolerance') + 0.55 * T('ambition') - 0.35 * T('neuroticism') + (p.job ? 0 : 0.25) + climate - crowded, ['ambition', 'appetite for risk']);
       else if (p.wealth > cost * 0.6) {
         const partner = best(

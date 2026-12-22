@@ -1,5 +1,5 @@
 /** Resolves a chosen action into consequences: money, mood, trust, reputation, history. */
-import { STARTUP_COST, aliveBusinesses, businessOf, clamp, compat, cr, emit, leaveJob, logInteraction, mood, ownsBusiness, recordDecision, tr, workplaceLocation, type Sim } from './core';
+import { STARTUP_COST, aliveBusinesses, businessOf, clamp, compat, cr, emit, learn, leaveJob, logInteraction, mood, ownsBusiness, recordDecision, tr, workplaceLocation, type Sim } from './core';
 import { createBusiness, hire, hirePublic, wageFor } from './generator';
 import type { Choice } from './mind';
 import { bump, ensureRel, trustOf } from './relationships';
@@ -86,13 +86,16 @@ const R: Record<string, Resolver> = {
     const b = c.target!;
     const first = !S.w.rels[a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`];
     const chem = compat(a, b);
-    const good = S.rng.chance(0.52 + chem * 0.3 + tr(a, 'emotionalIntelligence') * 0.15 - (b.mood.stress > 75 ? 0.15 : 0));
+    // The reserved are harder to draw out.
+    const good = S.rng.chance(0.52 + chem * 0.3 + tr(a, 'emotionalIntelligence') * 0.15 + (tr(b, 'extraversion') - 0.5) * 0.2 - (b.mood.stress > 75 ? 0.15 : 0));
     const loc = social(S);
     at(a, loc, `Passing time with ${b.first}`);
     if (b.activity === '') at(b, loc, `Passing time with ${a.first}`);
     if (good) {
       // The outgoing leave a warmer impression.
-      const r = bump(S, a, b, { aff: S.rng.range(1.5, 4) + chem * 2 + tr(a, 'extraversion') * 2.5, tA: 1.2, tB: 1.2, kind: 'coop' });
+      // …and warmth only takes where the other is open to company.
+      const open = 0.45 + tr(b, 'extraversion') * 0.7 + (b.mood.loneliness / 100) * 0.4;
+      const r = bump(S, a, b, { aff: (S.rng.range(1.5, 4) + chem * 2 + tr(a, 'extraversion') * 2.5) * open, tA: 1.2, tB: 1.2, kind: 'coop' });
       for (const p of [a, b]) {
         mood(p, 'loneliness', -6);
         mood(p, 'happiness', 0.5);
@@ -249,7 +252,7 @@ const R: Record<string, Resolver> = {
   workHard(S, a, c) {
     const w = S.w;
     at(a, workplaceLocation(w, a), 'Working late');
-    a.skill = clamp(a.skill + 0.12 + tr(a, 'conscientiousness') * 0.22 + tr(a, 'intelligence') * 0.08);
+    learn(a, 0.1 + tr(a, 'conscientiousness') * 0.22 + tr(a, 'intelligence') * 0.08);
     mood(a, 'stress', 2.5);
     mood(a, 'motivation', 1);
     const b = businessOf(w, a);
@@ -301,7 +304,7 @@ const R: Record<string, Resolver> = {
       const b = openings.sort((x, y) => (y.sector === a.sector ? 1 : 0) - (x.sector === a.sector ? 1 : 0))[0];
       const owner = w.people[b.ownerIds[0]];
       const r = w.rels[a.id < owner.id ? `${a.id}|${owner.id}` : `${owner.id}|${a.id}`];
-      const p = 0.08 + (a.skill / 100) * 0.3 + (a.reputation - 50) / 160 + (r?.affinity ?? 0) / 300 + (b.sector === a.sector ? 0.15 : 0);
+      const p = 0.03 + (a.skill / 100) * 0.3 + tr(a, 'conscientiousness') * 0.12 + (a.reputation - 50) / 160 + (r?.affinity ?? 0) / 300 + (b.sector === a.sector ? 0.15 : 0);
       if (S.rng.chance(p)) {
         hire(w, b, a);
         b.openings--;
@@ -326,7 +329,7 @@ const R: Record<string, Resolver> = {
 
   study(S, a) {
     at(a, 'athenaeum', 'Reading at the Athenaeum');
-    a.skill = clamp(a.skill + 0.25 + tr(a, 'intelligence') * 0.4 + tr(a, 'openness') * 0.15);
+    learn(a, 0.12 + tr(a, 'intelligence') * 0.3 + tr(a, 'openness') * 0.1 + tr(a, 'conscientiousness') * 0.15);
     mood(a, 'satisfaction', 1.5);
     mood(a, 'stress', -1);
   },
@@ -533,7 +536,7 @@ const R: Record<string, Resolver> = {
     at(a, workplaceLocation(S.w, a), `Teaching ${b.first}`);
     const fresh = r.mentorId !== a.id;
     r.mentorId = a.id;
-    b.skill = clamp(b.skill + 0.45 + a.skill / 220);
+    learn(b, 0.3 + a.skill / 250 + tr(b, 'conscientiousness') * 0.15);
     bump(S, a, b, { aff: 4, tA: 2, tB: 3.5, kind: 'coop' });
     mood(a, 'satisfaction', 4);
     mood(b, 'confidence', 2.5);
@@ -658,7 +661,7 @@ export function resolveOpportunities(S: Sim) {
     const second = ranked[1]?.p;
 
     if (opp.kind === 'grant') {
-      win.skill = clamp(win.skill + 7);
+      learn(win, 7);
       mood(win, 'satisfaction', 8);
       mood(win, 'confidence', 6);
       emit(S, { category: 'personal', kind: 'opportunity', title: 'An opportunity seized', text: `${win.name} won ${lc(opp.title)}.`, actors: [win.id], importance: 2, effects: 'Skill +7.' });
@@ -734,7 +737,7 @@ export function settlePromises(S: Sim) {
     }
     const r = ensureRel(S, from, to);
     const canPay = from.wealth >= pr.amount + S.need * 2;
-    const will = 0.2 + tr(from, 'honesty') * 0.55 + tr(from, 'conscientiousness') * 0.25 + r.affinity / 220 - tr(from, 'impulsiveness') * 0.1;
+    const will = 0.15 + tr(from, 'honesty') * 0.5 + tr(from, 'conscientiousness') * 0.35 + r.affinity / 220 - tr(from, 'impulsiveness') * 0.1;
     if (canPay && rng.chance(will)) {
       from.wealth -= pr.amount;
       to.wealth += pr.amount;

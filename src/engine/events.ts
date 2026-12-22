@@ -144,8 +144,11 @@ export function festival(S: Sim, name?: string, divine = false) {
   }
   let met = 0;
   for (let i = 0; i < Math.min(12, S.alive.length); i++) {
-    const [a, b] = rng.sample(S.alive, 2);
-    if (!a || !b) break;
+    // The outgoing work the crowd; the reserved keep to the edges.
+    const mingle = S.alive.map((p) => 0.15 + tr(p, 'extraversion'));
+    const a = rng.weighted(S.alive, mingle);
+    const b = rng.weighted(S.alive, mingle);
+    if (!a || !b || a === b) continue;
     const fresh = !w.rels[a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`];
     bump(S, a, b, { aff: rng.range(2, 6), tA: 1, tB: 1, kind: 'coop' });
     if (fresh) met++;

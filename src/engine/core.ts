@@ -158,6 +158,13 @@ export function totalMoney(w: World): number {
 
 export const firstName = (p: Person) => p.first;
 
+/** Skill follows a learning curve: the more you know, the harder the next step. */
+export function learn(p: Person, amount: number) {
+  // How far a person can go depends on their application and their wits.
+  const ceiling = 52 + p.traits.conscientiousness * 0.32 + p.traits.intelligence * 0.2;
+  p.skill = clamp(p.skill + amount * 1.6 * Math.max(0, 1 - p.skill / ceiling), 0, 99);
+}
+
 /** Remove a person from whatever post they hold (not for proprietors — see closeBusiness). */
 export function leaveJob(w: World, p: Person) {
   if (p.job && p.job.employer !== 'public') {

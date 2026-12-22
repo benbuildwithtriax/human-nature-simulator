@@ -59,7 +59,7 @@ export function updateReputations(S: Sim) {
     let reach = 0;
     for (const r of rels) if (r.affinity > 15 && avgTrust(r) > 40) reach++;
     const target =
-      p.reputation * 0.38 + (rank.get(p.id) ?? 0.5) * 22 + Math.min(reach, 14) * 1.5 + tr(p, 'extraversion') * 7 + tr(p, 'assertiveness') * 6 + (p.office ? 16 : 0) + (ownsBusiness(w, p) ? 5 : 0) - 9;
+      p.reputation * 0.38 + (rank.get(p.id) ?? 0.5) * 22 + Math.min(reach, 14) * 1.5 + tr(p, 'extraversion') * 11 + tr(p, 'assertiveness') * 6 + (p.office ? 16 : 0) + (ownsBusiness(w, p) ? 5 : 0) - 11;
     p.influence = clamp(lerp(p.influence, target, 0.15));
   }
 }
