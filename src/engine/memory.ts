@@ -27,6 +27,8 @@ const VALENCE: Record<MemoryKind, number> = {
   shared: 0.5,
   bereavement: -1,
   relief: 0.3,
+  jealousy: -0.7,
+  stoodBy: 0.9,
 };
 
 export const MEMORY_LABEL: Record<MemoryKind, string> = {
@@ -45,12 +47,14 @@ export const MEMORY_LABEL: Record<MemoryKind, string> = {
   shared: 'Shared experience',
   bereavement: 'Bereavement',
   relief: 'Release',
+  jealousy: 'Jealousy',
+  stoodBy: 'Stood by',
 };
 
 /** Wrongs done by someone: the kinds that leave a grudge. */
-const GRIEVANCE: MemoryKind[] = ['betrayal', 'brokenPromise', 'conflict', 'humiliation', 'rejection', 'loss'];
+const GRIEVANCE: MemoryKind[] = ['betrayal', 'brokenPromise', 'conflict', 'humiliation', 'rejection', 'loss', 'jealousy'];
 /** Kindnesses done by someone: the kinds that leave a debt of gratitude. */
-const KINDNESS: MemoryKind[] = ['help', 'gift', 'kept', 'shared', 'romance', 'marriage'];
+const KINDNESS: MemoryKind[] = ['help', 'gift', 'kept', 'shared', 'romance', 'marriage', 'stoodBy'];
 
 /**
  * Record an experience. Below a threshold of feeling nothing is kept. A repeat of the same kind of

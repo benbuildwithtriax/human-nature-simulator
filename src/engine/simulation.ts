@@ -5,6 +5,9 @@ import { runEconomy } from './economy';
 import { generateEvents, refreshOpportunities } from './events';
 import { evaluateGoals } from './goals';
 import { DRIVE_TEXT, witness } from './inner';
+import { runGenerations } from './kin';
+import { runPressure } from './pressure';
+import { storytell } from './stories';
 import { resolve, resolveOpportunities, settlePromises } from './interactions';
 import { updateGrief } from './loss';
 import { fadeMemories, reinforce } from './memory';
@@ -134,12 +137,15 @@ export const PHASES: [string, (S: Sim, mind: Mind) => void][] = [
   ['decisions', (S, mind) => runDecisions(S, mind)], // 5–6, 9  interactions, decisions, relationship strengths
   ['promises', (S) => settlePromises(S)],
   ['economy', (S) => runEconomy(S)], //                7  financial circumstances
+  ['pressure', (S) => runPressure(S)], //              trouble carried home, and to work
   ['reputation', (S) => updateReputations(S)], //      8  reputations
   ['politics', (S) => runPolitics(S)],
   ['events', (S) => generateEvents(S)], //             10 meaningful events
+  ['generations', (S) => runGenerations(S)], //        births, and children coming of age
   ['news', (S) => circulate(S)], //                    word travels one step
   ['memory', (S) => fadeMemories(S)],
   ['chronicle', (S) => chronicle(S)], //               what history will keep
+  ['stories', (S) => storytell(S)], //                 the threads the town is living through
   ['record', (S) => (recordDay(S), trimTimelines(S))], // 11 the record
 ];
 

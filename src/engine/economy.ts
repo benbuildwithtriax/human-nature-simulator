@@ -3,9 +3,10 @@
  * businesses, businesses pay wages, taxes and dividends, the treasury pays public salaries and
  * welfare, and the Commons Bank absorbs losses and funds contracts and windfalls.
  */
-import { BASE_NEED, aliveBusinesses, clamp, cr, emit, learn, leaveJob, lerp, mood, recordDecision, tr, type Sim } from './core';
+import { BASE_NEED, aliveBusinesses, clamp, cr, emit, learn, leaveJob, lerp, mood, recentEvent, recentKind, recordDecision, tr, type Sim } from './core';
 import { SECTOR_DEMAND } from './data';
 import { wageFor } from './generator';
+import { CHILD_COST, childLoad, kinTie } from './kin';
 import { remember } from './memory';
 import { spread } from './news';
 import { bump, ensureRel, trustOf } from './relationships';
@@ -46,8 +47,10 @@ export function closeBusiness(S: Sim, b: Business, why: string) {
   if (!owners.length) w.economy.treasury += b.cash;
   b.cash = 0;
   for (const key in w.rels) if (w.rels[key].businessId === b.id) w.rels[key].businessId = null;
+  const blow = (owners[0] && recentEvent(w, owners[0].id, ['fire', 'pricewar', 'poaching', 'betrayal', 'warning'], 60)) ?? recentKind(w, DOWNTURNS, 50);
   emit(S, {
     category: 'economic',
+    cause: blow?.id,
     kind: 'bankruptcy',
     title: 'Doors closed',
     text: `${b.name} has closed ${why}.${staff.length ? ` ${staff.length} ${staff.length === 1 ? 'person is' : 'people are'} out of work.` : ''}`,
@@ -57,19 +60,41 @@ export function closeBusiness(S: Sim, b: Business, why: string) {
   });
 }
 
+const DOWNTURNS = ['phase:recession', 'phase:collapse', 'phase:jobcrisis', 'phase:inflation'];
+
 /** Called when a proprietor leaves the world. */
-export function ownerGone(S: Sim, p: Person) {
+export function ownerGone(S: Sim, p: Person, cause?: number) {
   const { w } = S;
   for (const b of aliveBusinesses(w)) {
     if (!b.ownerIds.includes(p.id)) continue;
     b.ownerIds = b.ownerIds.filter((x) => x !== p.id);
     if (b.ownerIds.length) continue;
-    const heir = b.employeeIds.map((id) => w.people[id]).sort((x, y) => y.skill - x.skill)[0];
+    // Family first: a spouse or grown child who can be spared; otherwise the most able hand in the shop.
+    const staff = b.employeeIds.map((id) => w.people[id]);
+    const family = [...(p.married && p.partnerId ? [w.people[p.partnerId]] : []), ...p.kin.filter((k) => k.tie === 'child' || k.tie === 'sibling').map((k) => w.people[k.id])].filter((x) => x?.alive && !x.office && !(x.job && x.job.wage === 0 && x.job.employer !== b.id));
+    const claim = (x: Person) => x.skill + (staff.includes(x) ? 25 : 0) + (kinTie(p, x.id) === 'child' ? 12 : 0) + (w.rels[x.id < p.id ? `${x.id}|${p.id}` : `${p.id}|${x.id}`]?.affinity ?? 0) * 0.3;
+    const kinHeir = family.sort((x, y) => claim(y) - claim(x))[0];
+    const heir = kinHeir ?? staff.sort((x, y) => y.skill - x.skill)[0];
     if (heir) {
+      if (heir.job && heir.job.employer !== b.id) leaveJob(w, heir);
       b.employeeIds = b.employeeIds.filter((x) => x !== heir.id);
       b.ownerIds = [heir.id];
       heir.job = { employer: b.id, title: `Proprietor, ${b.name}`, wage: 0, grade: 1, since: w.day };
-      emit(S, { category: 'economic', kind: 'succession', title: 'A business changes hands', text: `With ${p.name} gone, ${heir.name} has taken over ${b.name}.`, actors: [heir.id, p.id], importance: 2 });
+      heir.record.daysUnemployed = 0;
+      const as = kinHeir ? (p.partnerId === heir.id ? `${p.first}’s ${heir.gender === 'f' ? 'widow' : heir.gender === 'm' ? 'widower' : 'surviving spouse'}` : `${p.first}’s ${kinTie(p, heir.id) === 'child' ? (heir.gender === 'f' ? 'daughter' : heir.gender === 'm' ? 'son' : 'child') : heir.gender === 'f' ? 'sister' : heir.gender === 'm' ? 'brother' : 'sibling'}`) : '';
+      emit(S, { category: 'economic', kind: 'succession', title: 'A business changes hands', text: `With ${p.name} gone, ${heir.name}${as ? `, ${as},` : ''} has taken over ${b.name}.`, actors: [heir.id, p.id], importance: 2, cause });
+      // A brother or sister who thought the place should have been theirs.
+      for (const k of p.kin) {
+        const rival = w.people[k.id];
+        if (k.tie !== 'child' || !rival?.alive || rival.id === heir.id || kinTie(p, heir.id) !== 'child') continue;
+        const sore = tr(rival, 'ambition') * 0.5 + (rival.inner.drives.envy - 50) / 100 + (1 - tr(rival, 'agreeableness')) * 0.35 + (staff.includes(rival) ? 0.25 : 0) + (rival.skill > heir.skill ? 0.2 : 0);
+        if (sore < 0.62) continue;
+        bump(S, rival, heir, { aff: -26, tA: -14, tB: -8, kind: 'conflict' });
+        remember(S, rival, 'humiliation', heir, `Passed over for ${b.name} when ${p.first} died; it went to ${heir.first}.`, 66);
+        remember(S, heir, 'conflict', rival, `${rival.first} contested my right to ${b.name}.`, 44);
+        mood(rival, 'stress', 10);
+        emit(S, { category: 'social', kind: 'inheritance', title: 'A succession disputed', text: `${rival.name} believes ${b.name} should have come to ${rival.gender === 'f' ? 'her' : rival.gender === 'm' ? 'him' : 'them'}, not to ${heir.name}. The two are no longer speaking.`, actors: [rival.id, heir.id], importance: 3, effects: 'Affinity −26 between them; a grievance that will not fade quickly.', cause });
+      }
     } else closeBusiness(S, b, `now that ${p.name} is gone`);
   }
 }
@@ -88,7 +113,7 @@ function layOff(S: Sim, b: Business) {
   mood(out, 'happiness', -9);
   mood(out, 'confidence', -8);
   if (tr(owner, 'empathy') > 0.6) mood(owner, 'stress', 6);
-  emit(S, { category: 'economic', kind: 'layoff', title: 'Let go', text: `${owner.name} has let ${out.name} go from ${b.name}; the takings no longer cover the wages.`, actors: [out.id, owner.id], importance: 2, effects: `${out.first} is unemployed; stress +16.` });
+  emit(S, { category: 'economic', kind: 'layoff', title: 'Let go', text: `${owner.name} has let ${out.name} go from ${b.name}; the takings no longer cover the wages.`, actors: [out.id, owner.id], importance: 2, effects: `${out.first} is unemployed; stress +16.`, cause: (recentEvent(w, owner.id, ['fire', 'pricewar', 'poaching'], 40) ?? recentKind(w, DOWNTURNS, 50))?.id });
 }
 
 /** Partners: trust, temptation and the occasional hand in the till. */
@@ -152,9 +177,12 @@ export function runEconomy(S: Sim) {
   const need = S.need;
   for (const p of S.alive) p.earnedToday = 0;
 
-  // 1 — Households spend.
+  // 1 — Households spend. Children are fed first.
   let pool = 0;
+  const young = childLoad(w);
   for (const p of S.alive) {
+    const base = S.need;
+    const need = base * (1 + CHILD_COST * (young.get(p.id) ?? 0));
     // The prudent keep a deep reserve before they spend on wants; the careless live close to the edge.
     const cushion = need * (4 + 30 * tr(p, 'conscientiousness'));
     const discretionary = Math.max(0, p.wealth - cushion) * 0.006 * (0.5 + tr(p, 'impulsiveness')) * (1.15 - 0.4 * tr(p, 'conscientiousness')) * PROPENSITY[e.phase];
@@ -271,7 +299,7 @@ export function runEconomy(S: Sim) {
       if (!b.openings && b.strain === 0 && b.employeeIds.length < Math.min(capacity, 7) && b.profit > need * owners.length * 1.75 && b.cash > reserve * 0.6 && e.phase !== 'recession' && e.phase !== 'collapse') b.openings = 1;
 
       const staffSkill = b.employeeIds.length ? b.employeeIds.reduce((s, id) => s + w.people[id].skill, 0) / b.employeeIds.length : owner.skill;
-      const targetQ = 22 + owner.traits.conscientiousness * 0.25 + owner.traits.intelligence * 0.15 + owner.skill * 0.15 + staffSkill * 0.3;
+      const targetQ = 20 + owner.form * 0.04 + owner.traits.conscientiousness * 0.25 + owner.traits.intelligence * 0.15 + owner.skill * 0.15 + staffSkill * 0.3;
       b.quality = clamp(b.quality + (targetQ - b.quality) * 0.02);
       partnerDynamics(S, b);
     });

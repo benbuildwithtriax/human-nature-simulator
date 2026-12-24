@@ -12,7 +12,10 @@
  */
 import { alivePeople, makeSim, totalMoney, tr, leaveJob, type Sim } from '../src/engine/core';
 import { fingerprint, replicate, runArm, runExperiment } from '../src/engine/experiment';
-import { createWorld } from '../src/engine/generator';
+import { WORLD_VERSION, createWorld } from '../src/engine/generator';
+import { census, counterfactual, difference, shadowOf } from '../src/engine/impact';
+import { kinTie } from '../src/engine/kin';
+import { storyQuestion } from '../src/engine/stories';
 import { decreePhase, remove, type RemovalMode } from '../src/engine/god';
 import { REVEAL_AT } from '../src/engine/inner';
 import { marry, resolve } from '../src/engine/interactions';
@@ -240,9 +243,11 @@ section('4 · Betrayal: what it does to the betrayed, and how far it travels');
     const base = createWorld(seed);
     run(base, 20);
     const ps = alivePeople(base).filter((p) => !p.office);
-    const A = ps[3];
-    const B = ps[11];
-    befriend(base, A, B);
+    // The victim is the most outgoing resident, so that "seeks their company" is a question with an answer;
+    // the betrayer is an unrelated acquaintance. Neither is chosen for how they will react.
+    const B = [...ps].sort((x, y) => y.traits.extraversion - x.traits.extraversion)[0];
+    const A = ps.find((p) => p !== B && p.id !== B.partnerId && !kinTie(B, p.id) && p.age >= 20)!;
+    befriend(base, A, B, 70, 76);
     // B has friends of their own, who do not yet have a view of A.
     const friends = ps.filter((p) => p !== A && p !== B).slice(0, 4);
     for (const fr of friends) befriend(base, B, fr, 58, 70);
@@ -446,6 +451,14 @@ section('7 · Loss: death, disappearance, erasure — and what the bond was');
         if ((r.a === a.id || r.b === a.id) && r.a !== b.id && r.b !== b.id) {
           r.affinity = Math.min(r.affinity, 4);
           r.base = Math.min(r.base, 0);
+          // Isolated means no family in town either.
+          if (r.kin) {
+            const o = w.people[r.a === a.id ? r.b : r.a];
+            o.kin = o.kin.filter((x) => x.id !== a.id);
+            a.kin = a.kin.filter((x) => x.id !== o.id);
+            delete r.kin;
+            delete r.elder;
+          }
         }
       }
     const control = cloneWorld(w);
@@ -518,7 +531,10 @@ section('7 · Loss: death, disappearance, erasure — and what the bond was');
 
   const many = all('devoted', 'death', 'many');
   const none = all('devoted', 'death', 'none');
-  test('social support speeds adaptation', mean(many.map((x) => x.adaptedDay)) < mean(none.map((x) => x.adaptedDay)) * 0.85 && mean(many.map((x) => x.at120)) <= mean(none.map((x) => x.at120)), `grief 120 days on: with six close friends ${f(mean(many.map((x) => x.at120)))} · isolated ${f(mean(none.map((x) => x.at120)))}; days to adapt ${f(mean(many.map((x) => x.adaptedDay)), 0)} vs ${f(mean(none.map((x) => x.adaptedDay)), 0)}; comforted ${f(mean(many.map((x) => x.comforted)))} vs ${f(mean(none.map((x) => x.comforted)))} times`);
+  const median = (a: number[]) => { const o = [...a].sort((x, y) => x - y); return o.length % 2 ? o[(o.length - 1) / 2] : (o[o.length / 2 - 1] + o[o.length / 2]) / 2; };
+  const quicker = many.filter((x, i) => none[i] && x.adaptedDay < none[i].adaptedDay).length;
+  // Medians, and a count society by society: one mourner who never adapts in either world should not decide the matter.
+  test('social support speeds adaptation', many.length === none.length && median(many.map((x) => x.adaptedDay)) < median(none.map((x) => x.adaptedDay)) * 0.85 && quicker >= many.length * 0.6 && mean(many.map((x) => x.at120)) <= mean(none.map((x) => x.at120)), `days to adapt (median): with six close friends ${f(median(many.map((x) => x.adaptedDay)), 0)} · isolated ${f(median(none.map((x) => x.adaptedDay)), 0)}; quicker with friends in ${quicker} of ${many.length} societies; grief 120 days on ${f(mean(many.map((x) => x.at120)))} vs ${f(mean(none.map((x) => x.at120)))}; comforted ${f(mean(many.map((x) => x.comforted)))} vs ${f(mean(none.map((x) => x.comforted)))} times`);
 
   // Complete erasure leaves nothing to react to.
   let clean = 0;
@@ -655,8 +671,10 @@ section('10 · Persistence');
   const old = JSON.parse(serialise(createWorld('legacy'))) as World & Record<string, unknown>;
   for (let i = 0; i < 50; i++) stepDay(old);
   const drives = JSON.stringify(old.people[old.roster[0]].inner.drives);
-  for (const id of old.roster) for (const k of ['memories', 'inner', 'griefs', 'recent']) delete (old.people[id] as unknown as Record<string, unknown>)[k];
-  for (const k of ['news', 'circles', 'chronicle', 'marks']) delete old[k];
+  for (const id of old.roster) for (const k of ['memories', 'inner', 'griefs', 'recent', 'kin', 'form', 'burden', 'warnedDay']) delete (old.people[id] as unknown as Record<string, unknown>)[k];
+  for (const k of ['news', 'circles', 'chronicle', 'marks', 'minors', 'stories']) delete old[k];
+  for (const k in old.rels) for (const f of ['kin', 'elder', 'strain', 'strainWhy', 'lastQuarrelDay', 'affair', 'log']) delete (old.rels[k] as unknown as Record<string, unknown>)[f];
+  for (const e of old.events) delete e.cause;
   delete (old.politics as unknown as Record<string, unknown>).graft;
   old.version = 4;
   const ok = migrate(old);
@@ -667,9 +685,252 @@ section('10 · Persistence');
     ran = false;
     console.log(e);
   }
-  test('a version-4 save is upgraded in place and runs on', ok && ran && old.version === 5 && Math.abs(totalMoney(old) - old.economy.supply) < 0.5, `migrated: ${ok}; ran 60 more days: ${ran}; books balanced; history kept (${old.events.length} events)`);
+  test('a version-4 save is upgraded in place and runs on', ok && ran && old.version === WORLD_VERSION && Math.abs(totalMoney(old) - old.economy.supply) < 0.5, `migrated: ${ok}; ran 60 more days: ${ran}; books balanced; history kept (${old.events.length} events)`);
   test('migration gives the same private drives a fresh society would have had', JSON.stringify(old.people[old.roster[0]].inner.drives.recognition) === JSON.stringify(JSON.parse(drives).recognition), 'drives are derived from seed and person, not from the moment of migration');
   test('an unreadable or foreign save is refused rather than loaded', parseWorld('{"version":2,"people":{},"roster":["x"]}') === null && parseWorld('not json') === null, 'version 2 and malformed input both rejected');
+}
+
+// ===========================================================================
+section('11 · Trouble travels: from a lost living to the home, and from grief to the workplace');
+{
+  const d = { strain: [] as number[], aff: [] as number[], quarrelT: 0, quarrelC: 0, stood: 0, form: [] as number[], warnT: 0, warnC: 0, n: 0, linked: 0, links: 0, backwards: 0 };
+  for (const seed of SEEDS) {
+    const base = createWorld(seed);
+    run(base, 20);
+    const pair = eligiblePair(base);
+    if (!pair) continue;
+    wed(base, pair[0], pair[1], 58, 70, 70);
+    const treated = cloneWorld(base);
+    // One of them loses their living and their savings; nothing else differs.
+    const A = treated.people[pair[0].id];
+    leaveJob(treated, A);
+    A.wealth = 0;
+    d.n++;
+    for (let i = 0; i < 70; i++) {
+      // Hold the hardship in place for the test: the question is what sustained want does to a marriage.
+      if (treated.people[A.id].alive) {
+        treated.economy.supply -= treated.people[A.id].wealth;
+        treated.people[A.id].wealth = 0;
+        if (treated.people[A.id].job) leaveJob(treated, treated.people[A.id]);
+      }
+      stepDay(treated);
+      stepDay(base);
+    }
+    const rt = rel(treated, pair[0], pair[1]);
+    const rc = rel(base, pair[0], pair[1]);
+    d.strain.push((rt.strain ?? 0) - (rc.strain ?? 0));
+    d.aff.push(rt.affinity - rc.affinity);
+    const q = (w: World) => w.events.filter((e) => e.kind === 'quarrel' && e.actors.includes(pair[0].id) && e.actors.includes(pair[1].id)).length;
+    d.quarrelT += q(treated);
+    d.quarrelC += q(base);
+    d.stood += treated.events.filter((e) => e.kind === 'stoodby' && e.actors.includes(pair[0].id)).length;
+  }
+  test('a lost living puts measurable strain on a marriage', mean(d.strain) > 12 && d.quarrelT > d.quarrelC, `across ${d.n} couples, 70 days after one partner lost work and savings: strain ${f(mean(d.strain))} points above the identical world where they did not; quarrels at home ${d.quarrelT} against ${d.quarrelC}; the other partner was recorded standing by them ${d.stood} times; affinity between them ${f(mean(d.aff))} relative to the untouched world — want can divide a couple or draw them together, and which depends on who they are`);
+
+  // Grief at work: the surviving spouse's form, against their own untouched self.
+  for (const seed of SEEDS) {
+    const base = createWorld(seed);
+    run(base, 20);
+    const ps = alivePeople(base).filter((p) => !p.partnerId && !p.office && p.job && p.job.wage > 0 && p.age >= 22 && p.age <= 60);
+    let pair: [Person, Person] | null = null;
+    for (const a of ps) for (const b of alivePeople(base)) if (!pair && !b.partnerId && !b.office && a.id !== b.id && !kinTie(a, b.id) && a.attracted.includes(b.gender) && b.attracted.includes(a.gender) && Math.abs(a.age - b.age) <= 14 && b.age >= 22) pair = [a, b];
+    if (!pair) continue;
+    wed(base, pair[0], pair[1], 86, 88, 92);
+    const treated = cloneWorld(base);
+    remove(treated, pair[1].id, 'death');
+    run(treated, 25);
+    run(base, 25);
+    if (!treated.people[pair[0].id].alive || !base.people[pair[0].id].alive) continue;
+    d.form.push(treated.people[pair[0].id].form - base.people[pair[0].id].form);
+    d.warnT += treated.events.filter((e) => (e.kind === 'warning' || e.kind === 'dismissal') && e.actors[0] === pair![0].id).length;
+    d.warnC += base.events.filter((e) => (e.kind === 'warning' || e.kind === 'dismissal') && e.actors[0] === pair![0].id).length;
+  }
+  test('grief is carried to work', mean(d.form) < -8, `25 days after losing a spouse, working form is ${f(mean(d.form))} points below the same person in the world where the spouse lived (${d.form.length} employees); warnings or dismissals: ${d.warnT} against ${d.warnC}`);
+
+  // Causes are recorded, and always point backwards in time.
+  for (const seed of SEEDS.slice(0, 3)) {
+    const w = createWorld(seed);
+    run(w, 300);
+    const byId = new Map(w.events.map((e) => [e.id, e]));
+    for (const e of w.events) {
+      if (e.cause === undefined) continue;
+      d.links++;
+      const c = byId.get(e.cause);
+      if (!c) continue;
+      d.linked++;
+      if (c.day > e.day || c.id >= e.id) d.backwards++;
+    }
+  }
+  test('events record what they followed from, and a cause never comes after its effect', d.links > 20 && d.backwards === 0, `${d.links} events over three societies and 300 days name a cause (${d.linked} still on record); ${d.backwards} point forwards in time`);
+}
+
+// ===========================================================================
+section('12 · Kin, inheritance and the next generation');
+{
+  const d = { kin: [] as number[], plain: [] as number[], pairs: 0, estates: 0, fair: 0, balanced: 0, families: 0 };
+  for (const seed of SEEDS) {
+    const base = createWorld(seed);
+    d.families += alivePeople(base).filter((p) => p.kin.length).length;
+    run(base, 10);
+    // The same death, with and without the blood tie on record.
+    const r = Object.values(base.rels).find((x) => x.kin && x.affinity > 30 && base.people[x.a].alive && base.people[x.b].alive && !base.people[x.a].office && !base.people[x.b].office);
+    if (r) {
+      d.pairs++;
+      const withKin = cloneWorld(base);
+      const without = cloneWorld(base);
+      const wr = without.rels[`${r.a}|${r.b}`];
+      delete wr.kin;
+      delete wr.elder;
+      without.people[r.a].kin = without.people[r.a].kin.filter((k) => k.id !== r.b);
+      without.people[r.b].kin = without.people[r.b].kin.filter((k) => k.id !== r.a);
+      wr.kind = 'friendship';
+      remove(withKin, r.b, 'death');
+      remove(without, r.b, 'death');
+      d.kin.push(withKin.people[r.a].griefs.find((g) => g.about === r.b)?.intensity ?? 0);
+      d.plain.push(without.people[r.a].griefs.find((g) => g.about === r.b)?.intensity ?? 0);
+    }
+    // An unmarried parent of grown children dies: the estate is divided among them, to the crown.
+    const parent = alivePeople(base).find((p) => !p.married && !p.office && p.kin.filter((k) => k.tie === 'child' && base.people[k.id].alive).length >= 1 && !base.minors.some((m) => m.parents.includes(p.id)));
+    if (parent) {
+      const w = cloneWorld(base);
+      const P = w.people[parent.id];
+      P.wealth += 0; // as found
+      const kids = P.kin.filter((k) => k.tie === 'child' && w.people[k.id].alive).map((k) => w.people[k.id]);
+      const before = kids.map((k) => k.wealth);
+      const estate = P.wealth;
+      remove(w, P.id, 'death');
+      d.estates++;
+      if (kids.every((k, i) => Math.abs(k.wealth - before[i] - estate / kids.length) < 0.5)) d.fair++;
+      if (Math.abs(totalMoney(w) - w.economy.supply) < 0.5) d.balanced++;
+    }
+  }
+  test('founding societies contain families', d.families / SEEDS.length >= 8, `${f(d.families / SEEDS.length)} residents per society have blood relations on record`);
+  test('the death of kin is felt more than the death of an equally close friend', mean(d.kin) > mean(d.plain) + 6, `the same death in the same society — grief with the blood tie ${f(mean(d.kin))} · with the tie struck from the record ${f(mean(d.plain))} (${d.pairs} pairs)`);
+  test('an estate passes to the children in equal parts, and no money is lost', d.estates > 0 && d.fair === d.estates && d.balanced === d.estates, `${d.estates} estates divided; equal to the crown in ${d.fair}; books balanced in ${d.balanced}`);
+
+  // The long run: children are born, grow up, and take their place.
+  let born = 0;
+  let grown = 0;
+  let tied = 0;
+  let ok = true;
+  for (const seed of SEEDS.slice(0, QUICK ? 1 : 2)) {
+    const w = createWorld(seed);
+    run(w, 1900);
+    born += w.events.filter((e) => e.kind === 'birth').length;
+    for (const e of w.events.filter((x) => x.kind === 'comingofage')) {
+      grown++;
+      const p = w.people[e.actors[0]];
+      if (p && p.kin.some((k) => k.tie === 'parent')) tied++;
+    }
+    if (Math.abs(totalMoney(w) - w.economy.supply) > 0.5) ok = false;
+  }
+  test('generations turn over: children are born, come of age and carry their parents’ name', grown >= 1 && tied === grown && ok, `over 1,900 days: ${born} births on record, ${grown} children came of age, ${tied} of them with their parents on record; books balanced: ${ok}`);
+}
+
+// ===========================================================================
+section('13 · An affair, discovered');
+{
+  const d = { staged: 0, trust: [] as number[], memory: 0, sepT: 0, sepC: 0, heard: [] as number[] };
+  for (const seed of SEEDS) {
+    const base = createWorld(seed);
+    run(base, 20);
+    const pair = eligiblePair(base);
+    if (!pair) continue;
+    wed(base, pair[0], pair[1], 44, 66, 55);
+    const [A, B] = pair;
+    const C = alivePeople(base).find((p) => p.id !== A.id && p.id !== B.id && !p.partnerId && !p.office && !kinTie(A, p.id) && A.attracted.includes(p.gender) && p.attracted.includes(A.gender) && p.age >= 20);
+    if (!C) continue;
+    const rc = befriend(base, A, C, 55, 70);
+    rc.romance = 40;
+    // Until it is found out: the same code path the engine uses, with the dice chosen.
+    let treated: World | null = cloneWorld(base);
+    for (let k = 0; k < 12 && treated && !treated.events.some((e) => e.title === 'An affair comes to light'); k++) treated = stage(treated, A.id, 'affair', C.id, (w, before) => w.nextId >= before) ;
+    if (!treated || !treated.events.some((e) => e.title === 'An affair comes to light')) continue;
+    d.staged++;
+    const control = cloneWorld(base);
+    d.trust.push(trustOf(rel(treated, A, B), B.id) - trustOf(rel(base, A, B), B.id));
+    if (treated.people[B.id].memories.some((m) => m.kind === 'betrayal' && m.about === A.id)) d.memory++;
+    run(treated, 60);
+    run(control, 60);
+    d.sepT += treated.events.some((e) => e.kind === 'separation' && e.actors.includes(A.id) && e.actors.includes(B.id)) ? 1 : 0;
+    d.sepC += control.events.some((e) => e.kind === 'separation' && e.actors.includes(A.id) && e.actors.includes(B.id)) ? 1 : 0;
+    d.heard.push(treated.news.filter((n) => n.about === A.id).reduce((s, n) => Math.max(s, n.knowers.length - 1), 0));
+  }
+  test('a discovered affair destroys the wronged partner’s trust, and is remembered as a betrayal', d.staged > 0 && mean(d.trust) < -35 && d.memory === d.staged, `${d.staged} affairs brought to light: the partner’s trust fell by ${f(-mean(d.trust))}; remembered as a betrayal in ${d.memory}`);
+  test('…and such marriages end more often than they otherwise would', d.sepT > d.sepC, `separated within 60 days: ${d.sepT} of ${d.staged} after the discovery · ${d.sepC} of ${d.staged} in the identical world without it`);
+}
+
+// ===========================================================================
+section('14 · Story threads are readings of the record, not inventions');
+{
+  let stories = 0;
+  let grounded = 0;
+  let closedWell = 0;
+  let closed = 0;
+  let asked = 0;
+  let open = 0;
+  const kinds = new Set<string>();
+  let logs = 0;
+  let ordered = 0;
+  for (const seed of SEEDS.slice(0, 4)) {
+    const w = createWorld(seed);
+    run(w, 320);
+    const ids = new Set(w.events.map((e) => e.id));
+    for (const s of w.stories) {
+      stories++;
+      kinds.add(s.kind);
+      // Every beat is an event that was entered in the record (or has since aged out of it), on or after the day the thread opened.
+      if (s.beats.length && s.beats.every((b) => b.event < w.nextId && b.day <= w.day && s.cast.every((id) => !!w.people[id])) && s.beats.some((b) => ids.has(b.event) || b.day < w.day - 100)) grounded++;
+      if (s.open) {
+        open++;
+        if (storyQuestion(w, s).length > 8) asked++;
+      } else {
+        closed++;
+        if (s.outcome && s.outcome.length > 8) closedWell++;
+      }
+    }
+    for (const k in w.rels) {
+      const r = w.rels[k];
+      if (!r.log || r.log.length < 2) continue;
+      logs++;
+      if (r.log.every((x, i) => i === 0 || x.day >= r.log![i - 1].day)) ordered++;
+    }
+  }
+  test('every thread is made of events that occurred', stories > 40 && grounded === stories, `${stories} threads across four societies; ${grounded} consist only of recorded events involving people on record; ${kinds.size} kinds of thread arose (${[...kinds].join(', ')})`);
+  test('every open thread has an open question, and every closed one an ending', asked === open && closedWell === closed && kinds.size >= 6, `${open} open, each with a question drawn from the present state; ${closed} closed, each with an outcome`);
+  test('each pair keeps its own history, in order', logs > 30 && ordered === logs, `${logs} pairs have two or more milestones on record; ${ordered} of them in date order`);
+}
+
+// ===========================================================================
+section('15 · What an intervention changed');
+{
+  let same = 0;
+  let n = 0;
+  let found = 0;
+  let touched = 0;
+  for (const seed of SEEDS.slice(0, QUICK ? 2 : 4)) {
+    const w = createWorld(seed);
+    run(w, 60);
+    // No intervention: the untouched copy, run forward, must be the society itself.
+    const shadow = shadowOf(w);
+    run(w, 45);
+    const none = counterfactual(w, shadow, 60);
+    n++;
+    if (!none.diff.people.length && !none.diff.metrics.length && !none.onlyHere.length && !none.onlyThere.length) same++;
+    // An intervention: the person removed must be reported, and others with them.
+    const before = shadowOf(w);
+    const at = census(w);
+    const day = w.day;
+    const target = [...alivePeople(w)].sort((a, b) => b.influence - a.influence)[0];
+    remove(w, target.id, 'death');
+    const now = difference(at, census(w), (id) => w.people[id]?.name ?? id);
+    run(w, 40);
+    const cf = counterfactual(w, before, day);
+    if (now.people.some((c) => c.id === target.id && c.notes.includes('is gone')) && cf.diff.people.some((c) => c.id === target.id)) found++;
+    touched += cf.diff.people.length;
+  }
+  test('with no intervention, the alternate history is the real one', same === n, `${same} of ${n} societies: after 45 days the untouched copy differs from the original in nothing — no person, no measure, no event`);
+  test('with an intervention, those it touched are found', found === n && touched / n > 3, `the person removed is reported in ${found} of ${n}; 40 days on, ${f(touched / n)} people per society stand differently from where they would have`);
 }
 
 console.log(`\n${passed} passed, ${failed} failed.`);

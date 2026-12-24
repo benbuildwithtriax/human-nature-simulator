@@ -3,10 +3,11 @@ import { BACKGROUNDS, BUSINESS_NAMES, FIRST_F, FIRST_M, FIRST_N, LAST, LOCATIONS
 import { chooseLongGoal, chooseShortGoal } from './goals';
 import { ensureRel } from './relationships';
 import { createInner } from './inner';
+import { assignKin, foundingChildren, kinTie } from './kin';
 import { RNG, hashSeed } from './rng';
 import { TRAIT_KEYS, type Business, type Person, type Sector, type TraitKey, type Traits, type World } from './types';
 
-export const WORLD_VERSION = 5;
+export const WORLD_VERSION = 6;
 
 export function wageFor(skill: number, grade: number): number {
   return BASE_NEED * (0.92 + skill * 0.009) * (1 + 0.12 * (grade - 1));
@@ -23,7 +24,7 @@ export interface PersonSpec {
   traits?: Partial<Traits>;
 }
 
-function writeBio(p: Person): string {
+export function writeBio(p: Person): string {
   const ranked = [...TRAIT_KEYS].sort((a, b) => Math.abs(p.traits[b] - 50) - Math.abs(p.traits[a] - 50));
   const ph = (k: TraitKey) => TRAIT_PHRASES[k][p.traits[k] >= 50 ? 0 : 1];
   const article = /^[AEIOU]/.test(p.occupation) ? 'an' : 'a';
@@ -123,6 +124,8 @@ export function createPerson(w: World, rng: RNG, spec: PersonSpec = {}): Person 
     inner: createInner(w.seed, id, traits),
     griefs: [],
     recent: [],
+    kin: [],
+    form: Math.round(clamp(58 + (traits.conscientiousness - 50) * 0.3 + rng.gauss() * 5, 20, 95)),
   };
   p.bio = writeBio(p);
   w.people[id] = p;
@@ -245,6 +248,8 @@ export function createWorld(seed: string): World {
     circles: [],
     chronicle: [],
     marks: { day: 0 },
+    minors: [],
+    stories: [],
   };
 
   // --- Forty individuals -------------------------------------------------
@@ -308,8 +313,10 @@ export function createWorld(seed: string): World {
     for (let i = 0; i < staff.length; i++)
       for (let j = i + 1; j < staff.length; j++) seedRel(staff[i], staff[j], rng.int(-6, 34), rng.int(42, 62), rng.int(4, 14));
   }
+  // Founding families, before anyone is paired off.
+  assignKin(w, S);
   const unpaired = () => rng.shuffle(people.filter((p) => !p.partnerId));
-  const compatible = (a: Person, b: Person) => a.attracted.includes(b.gender) && b.attracted.includes(a.gender) && Math.abs(a.age - b.age) <= 12;
+  const compatible = (a: Person, b: Person) => !kinTie(a, b.id) && a.attracted.includes(b.gender) && b.attracted.includes(a.gender) && Math.abs(a.age - b.age) <= 12;
   let couples = 0;
   for (const a of unpaired()) {
     if (couples >= 5 || a.partnerId) continue;
@@ -355,8 +362,9 @@ export function createWorld(seed: string): World {
   }
   for (const key in w.rels) {
     const r = w.rels[key];
-    r.kind = r.bond !== 'none' ? 'romantic' : r.mentorId ? 'mentorship' : r.affinity >= 30 ? 'friendship' : r.affinity <= -22 ? 'rivalry' : 'acquaintance';
+    r.kind = r.bond !== 'none' ? 'romantic' : r.affinity <= -22 ? 'rivalry' : r.kin ? 'kin' : r.mentorId ? 'mentorship' : r.affinity >= 30 ? 'friendship' : 'acquaintance';
   }
+  foundingChildren(w);
 
   // --- Founding Steward --------------------------------------------------
   const standing = (p: Person) => p.reputation + tr(p, 'assertiveness') * 30 + tr(p, 'extraversion') * 20 + Math.min(p.age, 60) * 0.5;
@@ -371,7 +379,8 @@ export function createWorld(seed: string): World {
     p.goals.long = chooseLongGoal(w, rng, p);
     p.goals.short = chooseShortGoal(S, p);
     p.bio += ` Above all, ${p.first} wants to ${p.goals.long.label.charAt(0).toLowerCase()}${p.goals.long.label.slice(1)}.`;
-    p.timeline.push({ day: 0, text: `Recorded in the first census of ${w.name}, aged ${p.age}.`, category: 'personal', importance: 2 });
+    const family = p.kin.map((k) => `${k.tie === 'parent' ? 'child' : k.tie === 'child' ? 'parent' : 'sibling'} of ${w.people[k.id].name}`).join(', ');
+    p.timeline.push({ day: 0, text: `Recorded in the first census of ${w.name}, aged ${p.age}${family ? ` — ${family}` : ''}.`, category: 'personal', importance: 2 });
   }
   steward.timeline.push({ day: 0, text: `Serving as founding Steward of ${w.name}.`, category: 'political', importance: 3 });
 
@@ -383,7 +392,7 @@ export function createWorld(seed: string): World {
     category: 'social',
     kind: 'founding',
     title: `The census of ${w.name}`,
-    text: `Forty souls, ${businesses.length} enterprises and one Steward — ${steward.name}. The record begins.`,
+    text: `Forty souls${w.minors.length ? `, ${w.minors.length} children` : ''}, ${businesses.length} enterprises and one Steward — ${steward.name}. The record begins.`,
     actors: [steward.id],
     importance: 3,
   });

@@ -84,6 +84,8 @@ export interface SimEvent {
   importance: 1 | 2 | 3;
   /** Short statement of measurable consequences. */
   effects?: string;
+  /** The earlier event this one followed from, where the engine knows it. */
+  cause?: number;
 }
 
 export interface TimelineEntry {
@@ -150,7 +152,9 @@ export type MemoryKind =
   | 'loss'
   | 'shared'
   | 'bereavement'
-  | 'relief';
+  | 'relief'
+  | 'jealousy'
+  | 'stoodBy';
 
 export interface Memory {
   id: number;
@@ -285,6 +289,60 @@ export interface Person {
   /** The last few days' choices, with their full reasoning. */
   recent: Trace[];
   widowedDay?: number;
+  /** Blood relations among the people of the town. */
+  kin: KinTie[];
+  /** How well they are doing their work, 0–100. Follows from strain, grief and application. */
+  form: number;
+  /** What is currently weighing on their work, in words, with the event that began it. */
+  burden?: { text: string; cause?: number; day: number };
+  /** Day they were last warned about their work. */
+  warnedDay?: number;
+}
+
+export type KinTieKind = 'parent' | 'child' | 'sibling';
+export interface KinTie {
+  id: string;
+  /** What the other person is to this one. */
+  tie: KinTieKind;
+}
+
+/** A child not yet of age. Not an agent: a dependant of a household, who will one day join the town. */
+export interface Minor {
+  id: number;
+  first: string;
+  last: string;
+  gender: 'f' | 'm' | 'n';
+  bornDay: number;
+  /** Age in years when the record begins (founding children) — 0 for those born in the town. */
+  ageAtStart: number;
+  parents: string[];
+  /** Who has the care of them now; null for a ward of the town. */
+  guardian: string | null;
+  /** An inheritance held at the Commons Bank until they come of age. */
+  trust: number;
+}
+
+export type StoryKind = 'feud' | 'romance' | 'household' | 'fall' | 'rise' | 'grief' | 'contest' | 'venture' | 'newcomer' | 'mystery' | 'succession' | 'affair';
+
+/** A thread the town is living through: opened, advanced and closed only by events that occurred. */
+export interface Story {
+  id: number;
+  kind: StoryKind;
+  title: string;
+  /** The people it is about. The first is the protagonist. */
+  cast: string[];
+  openedDay: number;
+  lastDay: number;
+  beats: { day: number; text: string; event: number }[];
+  /** How much is happening in it lately, 0–100. */
+  heat: number;
+  open: boolean;
+  /** How it ended, once it has. */
+  outcome?: string;
+  /** Measured at the opening, for stories judged by change (a rise, a fall). */
+  base?: number;
+  /** For a business story. */
+  ref?: string;
 }
 
 export type RelKind =
@@ -296,7 +354,8 @@ export type RelKind =
   | 'mentorship'
   | 'distrust'
   | 'hostility'
-  | 'family';
+  | 'family'
+  | 'kin';
 
 export interface Relationship {
   a: string;
@@ -328,6 +387,17 @@ export interface Relationship {
   peak: number;
   /** The bond the two had when one of them was lost. */
   formerBond?: 'dating' | 'married';
+  /** Related by blood: 'sibling', or 'parent' with `elder` naming the parent. */
+  kin?: 'sibling' | 'parent';
+  elder?: string;
+  /** Pressure on a couple from outside the relationship itself, 0–100, and what is causing it. */
+  strain?: number;
+  strainWhy?: { text: string; cause?: number; who: string };
+  lastQuarrelDay?: number;
+  /** A liaison behind a partner's back: who is straying, since when, and whether it is known. */
+  affair?: { by: string; since: number; known: boolean };
+  /** Milestones in the history of these two, oldest first. */
+  log?: { day: number; text: string; tone: 'pos' | 'neg' | 'neu' }[];
 }
 
 export interface Business {
@@ -507,6 +577,8 @@ export interface World {
   news: News[];
   circles: Circle[];
   chronicle: ChronicleEntry[];
+  minors: Minor[];
+  stories: Story[];
   /** Bookkeeping for the chronicler: who held each distinction at the last reckoning. */
   marks: { richest?: string; influential?: string; gini?: number; firms?: number; day: number };
 }

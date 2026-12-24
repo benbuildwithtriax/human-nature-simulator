@@ -6,7 +6,7 @@ import { stepDay } from '../src/engine/simulation';
 import { REVEAL_AT } from '../src/engine/inner';
 import { MEMORY_CAP } from '../src/engine/memory';
 import { RECENT_TRACES, TIMELINE_CAP } from '../src/engine/simulation';
-import { TRACED_DECISIONS } from '../src/engine/core';
+import { PAIR_LOG_CAP, TRACED_DECISIONS } from '../src/engine/core';
 import { DRIVE_KEYS, type World } from '../src/engine/types';
 
 const DAYS = Number(process.argv[2] ?? 400);
@@ -64,6 +64,41 @@ function check(w: World) {
     if (![r.affinity, r.trustAB, r.trustBA, r.romance].every(Number.isFinite)) fail(`day ${w.day}: rel ${k} NaN`);
     if (r.bond !== 'none' && (!w.people[r.a].alive || !w.people[r.b].alive)) fail(`day ${w.day}: rel ${k} still bonded though one of them is gone`);
   }
+  // Kinship, children, strain, the history kept for a pair.
+  for (const id of w.roster) {
+    const p = w.people[id];
+    for (const k of p.kin) {
+      const o = w.people[k.id];
+      if (!o) fail(`day ${w.day}: ${p.name} is kin to someone not on record`);
+      else {
+        const back = o.kin.find((x) => x.id === p.id)?.tie;
+        const want = k.tie === 'parent' ? 'child' : k.tie === 'child' ? 'parent' : 'sibling';
+        if (back !== want) fail(`day ${w.day}: kinship of ${p.name} and ${o.name} is one-sided (${k.tie}/${back})`);
+        if (p.alive && p.partnerId === o.id) fail(`day ${w.day}: ${p.name} is partnered to their own kin`);
+      }
+    }
+    if (p.alive && (!Number.isFinite(p.form) || p.form < 0 || p.form > 100)) fail(`day ${w.day}: ${p.name} form ${p.form}`);
+  }
+  for (const m of w.minors) {
+    if (m.guardian && !w.people[m.guardian]?.alive) fail(`day ${w.day}: the child ${m.first} is in the care of someone who is gone`);
+    if (!Number.isFinite(m.trust) || m.trust < 0) fail(`day ${w.day}: the child ${m.first} has a trust of ${m.trust}`);
+    for (const id of m.parents) if (!w.people[id]) fail(`day ${w.day}: the child ${m.first} has a parent not on record`);
+  }
+  for (const k in w.rels) {
+    const r = w.rels[k];
+    if (r.strain !== undefined && (!Number.isFinite(r.strain) || r.strain < 0 || r.strain > 100)) fail(`day ${w.day}: rel ${k} strain ${r.strain}`);
+    if (r.log && r.log.length > PAIR_LOG_CAP + 2) fail(`day ${w.day}: rel ${k} keeps ${r.log.length} milestones`);
+    if (r.affair && !w.people[r.affair.by]) fail(`day ${w.day}: rel ${k} records an affair by nobody`);
+  }
+  // Causes point backwards, to events that exist or have aged out of the record — never forwards.
+  for (const e of w.events) if (e.cause !== undefined && e.cause >= e.id) fail(`day ${w.day}: event ${e.id} (${e.kind}) is caused by a later event`);
+  if (w.stories.length > 90) fail(`day ${w.day}: ${w.stories.length} story threads kept`);
+  for (const st of w.stories) {
+    if (!st.cast.length || !st.beats.length) fail(`day ${w.day}: story "${st.title}" has no cast or no beats`);
+    if (st.beats.length > 16) fail(`day ${w.day}: story "${st.title}" has ${st.beats.length} beats`);
+    for (const id of st.cast) if (!w.people[id]) fail(`day ${w.day}: story "${st.title}" names someone not on record`);
+    if (!st.open && !st.outcome) fail(`day ${w.day}: story "${st.title}" closed without an outcome`);
+  }
   if (w.news.length > 60) fail(`day ${w.day}: ${w.news.length} stories in circulation`);
   for (const n of w.news) if (n.hop > 3 || w.day - n.day > 15) fail(`day ${w.day}: a story has outlived its bounds (hop ${n.hop}, age ${w.day - n.day})`);
   if (w.chronicle.length > 400) fail(`day ${w.day}: chronicle has ${w.chronicle.length} entries`);
@@ -97,6 +132,9 @@ for (const seed of seeds) {
   console.log(`  pop ${h.population} · happy ${h.happiness.toFixed(0)} · stress ${h.stress.toFixed(0)} · avg wealth ${h.avgWealth.toFixed(0)} · median ${h.medianWealth.toFixed(0)} · gini ${h.gini.toFixed(2)}`);
   console.log(`  unemployment ${h.unemployment.toFixed(0)}% · stability ${h.stability.toFixed(0)} · economy ${h.economy.toFixed(0)} · prices ${h.priceIndex.toFixed(0)} · firms ${h.businesses} · treasury ${h.treasury.toFixed(0)} · bank ${w.economy.bank.toFixed(0)}`);
   console.log(`  rels: ${[...relKinds].map(([k, v]) => `${k} ${v}`).join(', ')}`);
+  const st = new Map<string, number>();
+  for (const x of w.stories) st.set(x.kind, (st.get(x.kind) ?? 0) + 1);
+  console.log(`  kin ties ${w.roster.reduce((n, id) => n + w.people[id].kin.length, 0) / 2} · children ${w.minors.length} · stories ${w.stories.filter((x) => x.open).length} open / ${w.stories.length}: ${[...st].map(([k, v]) => `${k} ${v}`).join(', ')} · caused events ${w.events.filter((e) => e.cause !== undefined).length}`);
   console.log(`  events (${w.events.length}): ${[...kinds].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   const series = (f: (s: (typeof w.history)[0]) => number) => w.history.filter((_, i) => i % Math.ceil(DAYS / 10) === 0).map((s) => f(s).toFixed(0)).join(' ');
   console.log(`  unemployment over time: ${series((s) => s.unemployment)}`);

@@ -72,9 +72,37 @@ export function mood(p: Person, k: MoodKey, d: number) {
 
 const MAX_EVENTS = 2000;
 
+/** Events between two people that belong in the history of that pair. */
+const PAIR_KINDS: Record<string, 'pos' | 'neg' | 'neu'> = {
+  friendship: 'pos', family: 'pos', courtship: 'pos', marriage: 'pos', reconciliation: 'pos', loan: 'pos', repaid: 'pos', gift: 'pos', partnership: 'pos', mentorship: 'pos', deal: 'pos', hired: 'pos', help: 'pos', stoodby: 'pos', kinship: 'pos',
+  rivalry: 'neg', hostility: 'neg', distrust: 'neg', separation: 'neg', breakup: 'neg', betrayal: 'neg', default: 'neg', dissolution: 'neg', heartbreak: 'neg', rumour: 'neg', scheme: 'neg', poaching: 'neg', layoff: 'neg', dismissal: 'neg', quarrel: 'neg', affair: 'neg', jealousy: 'neg', inheritance: 'neg', dispute: 'neg',
+  drift: 'neu', bind: 'neu', succession: 'neu',
+};
+export const PAIR_LOG_CAP = 14;
+
+/** The most recent event of one of the given kinds that involved this person, within a window. */
+export function recentEvent(w: World, personId: string, kinds: string[], within: number): SimEvent | undefined {
+  for (let i = w.events.length - 1; i >= 0; i--) {
+    const e = w.events[i];
+    if (w.day - e.day > within) return undefined;
+    if (kinds.includes(e.kind) && e.actors.includes(personId)) return e;
+  }
+  return undefined;
+}
+
+/** The most recent event of a kind, whoever it involved. */
+export function recentKind(w: World, kinds: string[], within: number): SimEvent | undefined {
+  for (let i = w.events.length - 1; i >= 0; i--) {
+    const e = w.events[i];
+    if (w.day - e.day > within) return undefined;
+    if (kinds.includes(e.kind)) return e;
+  }
+  return undefined;
+}
+
 export function emit(
   S: Sim,
-  e: { category: EventCategory; kind: string; title: string; text: string; actors?: string[]; importance: 1 | 2 | 3; effects?: string },
+  e: { category: EventCategory; kind: string; title: string; text: string; actors?: string[]; importance: 1 | 2 | 3; effects?: string; cause?: number },
 ): SimEvent {
   const w = S.w;
   const ev: SimEvent = {
@@ -88,7 +116,19 @@ export function emit(
     importance: e.importance,
     effects: e.effects,
   };
+  if (e.cause !== undefined) ev.cause = e.cause;
   w.events.push(ev);
+  // What passes between two people is kept in the history of that pair.
+  const tone = PAIR_KINDS[ev.kind];
+  if (tone && ev.actors.length >= 2 && ev.category !== 'political') {
+    const [a, b] = ev.actors;
+    const r = w.rels[a < b ? `${a}|${b}` : `${b}|${a}`];
+    if (r) {
+      const log = (r.log ??= []);
+      log.push({ day: w.day, text: ev.text, tone: ev.kind === 'dispute' && ev.title === 'A frank exchange' ? 'pos' : tone });
+      if (log.length > PAIR_LOG_CAP) log.splice(1, 1); // the first meeting of minds is always kept
+    }
+  }
   if (w.events.length > MAX_EVENTS) {
     // Drop the oldest routine entries first; major history is kept.
     const cut = w.events.length - MAX_EVENTS + 200;

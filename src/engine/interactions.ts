@@ -1,11 +1,13 @@
 /** Resolves a chosen action into consequences: money, mood, trust, reputation, history. */
 import { STARTUP_COST, aliveBusinesses, businessOf, clamp, compat, cr, emit, learn, leaveJob, logInteraction, mood, ownsBusiness, recordDecision, tr, workplaceLocation, type Sim } from './core';
 import { createBusiness, hire, hirePublic, wageFor } from './generator';
+import { dr } from './inner';
+import { kinTie } from './kin';
 import { comfort, activeGrief, mourn, search } from './loss';
 import { forgive, recall, remember, wariness } from './memory';
 import type { Choice } from './mind';
 import { spread } from './news';
-import { bump, ensureRel, trustOf } from './relationships';
+import { bump, ensureRel, relKey, trustOf } from './relationships';
 import type { Person } from './types';
 
 /** Lower-case only the leading article, keeping proper nouns intact. */
@@ -37,7 +39,71 @@ export function becomeCouple(S: Sim, a: Person, b: Person) {
     mood(p, 'loneliness', -25);
     mood(p, 'confidence', 6);
   }
-  emit(S, { category: 'social', kind: 'courtship', title: 'A courtship begins', text: `${a.name} and ${b.name} are now courting.`, actors: [a.id, b.id], importance: 2, effects: 'Happiness +10, loneliness −25 for both.' });
+  const began = emit(S, { category: 'social', kind: 'courtship', title: 'A courtship begins', text: `${a.name} and ${b.name} are now courting.`, actors: [a.id, b.id], importance: 2, effects: 'Happiness +10, loneliness −25 for both.' });
+  // Someone else may have had hopes.
+  for (const [x, y] of [
+    [a, b],
+    [b, a],
+  ] as const) {
+    for (const rc of [...(S.byPerson.get(x.id) ?? [])]) {
+      if (rc.romance < 24 || rc.bond !== 'none') continue;
+      const c = S.w.people[rc.a === x.id ? rc.b : rc.a];
+      if (!c.alive || c.id === y.id || c.partnerId || !c.attracted.includes(x.gender)) continue;
+      const sting = 34 + rc.romance * 0.45;
+      rc.romance = clamp(rc.romance * 0.5);
+      remember(S, c, 'jealousy', y, `${x.name} chose ${y.name}.`, sting);
+      bump(S, c, y, { aff: -(7 + Math.max(0, dr(c, 'envy')) * 10 + tr(c, 'neuroticism') * 8 - tr(c, 'agreeableness') * 5) });
+      mood(c, 'happiness', -8);
+      mood(c, 'loneliness', 8);
+      mood(c, 'confidence', -5);
+      emit(S, { category: 'personal', kind: 'jealousy', title: 'Passed over', text: `${c.name} had hopes of ${x.name}, who is now courting ${y.name}.`, actors: [c.id, y.id, x.id], importance: 2, effects: `${c.first}: happiness −8; no warmth toward ${y.first}.`, cause: began.id });
+    }
+  }
+}
+
+/** A liaison is found out. */
+function exposeAffair(S: Sim, a: Person, b: Person, how: string) {
+  const w = S.w;
+  const r = ensureRel(S, a, b);
+  if (!r.affair || r.affair.known) return;
+  r.affair.known = true;
+  a.record.secrets = Math.max(0, a.record.secrets - 1);
+  a.record.betrayals++;
+  a.reputation = clamp(a.reputation - 6);
+  b.reputation = clamp(b.reputation - 3);
+  const wronged: Person[] = [];
+  for (const [cheat, lover] of [
+    [a, b],
+    [b, a],
+  ] as const) {
+    const partner = cheat.partnerId ? w.people[cheat.partnerId] : null;
+    if (!partner?.alive || partner.id === lover.id) continue;
+    wronged.push(partner);
+    const pr = bump(S, cheat, partner, { aff: -46, tB: -55, kind: 'betrayal' });
+    pr.romance = clamp(pr.romance - 40);
+    bump(S, partner, lover, { aff: -30, tA: -25, kind: 'conflict' });
+    remember(S, partner, 'betrayal', cheat, `${cheat.name} was carrying on with ${lover.name} behind my back.`, 95);
+    remember(S, partner, 'conflict', lover, `${lover.name} was carrying on with ${cheat.name}.`, 62);
+    mood(partner, 'happiness', -16);
+    mood(partner, 'stress', 16);
+    mood(partner, 'confidence', -8);
+    spread(S, cheat, partner, -1, 36, `${cheat.name} has been seeing ${lover.name} behind ${partner.name}’s back.`);
+  }
+  mood(a, 'stress', 12);
+  if (!wronged.length) return;
+  const first = wronged[0];
+  const cheat = first.partnerId === a.id ? a : b;
+  const lover = cheat === a ? b : a;
+  emit(S, {
+    category: 'social',
+    kind: 'affair',
+    title: 'An affair comes to light',
+    text: `${first.name} has discovered that ${cheat.name} has been seeing ${lover.name} in secret${how}.`,
+    actors: [cheat.id, first.id, lover.id, ...wronged.slice(1).map((x) => x.id)],
+    importance: 3,
+    effects: `${first.first}’s trust in ${cheat.first} −55; the town will hear of it.`,
+  });
+  (r.log ??= []).push({ day: w.day, text: `Their affair was discovered by ${first.name}.`, tone: 'neg' });
 }
 
 export function marry(S: Sim, a: Person, b: Person) {
@@ -104,7 +170,7 @@ const R: Record<string, Resolver> = {
         if (activeGrief(a)) comfort(S, b, a, 0.3);
       }
       // Sometimes company becomes something more.
-      if (!a.partnerId && !b.partnerId && a.attracted.includes(b.gender) && b.attracted.includes(a.gender) && chem > 0.55 && Math.abs(a.age - b.age) <= 16 && S.rng.chance(0.25)) r.romance = clamp(r.romance + S.rng.range(4, 9));
+      if (!a.partnerId && !b.partnerId && !r.kin && a.attracted.includes(b.gender) && b.attracted.includes(a.gender) && chem > 0.55 && Math.abs(a.age - b.age) <= 16 && S.rng.chance(0.25)) r.romance = clamp(r.romance + S.rng.range(4, 9));
       logInteraction(S, a, b, first ? `Met ${b.name} for the first time; they got on well.` : `Spent a pleasant while with ${b.first}.`, first ? `Met ${a.name} for the first time; they got on well.` : `Spent a pleasant while with ${a.first}.`, 'pos');
     } else {
       bump(S, a, b, { aff: -S.rng.range(0.5, 2.5) });
@@ -184,7 +250,7 @@ const R: Record<string, Resolver> = {
     at(a, b.location || b.home, `Asking ${b.first} for a loan`);
     // The lender's own history with the borrower counts, as does what lending has cost them before.
     const past = recall(b, a.id);
-    const p = 0.12 + (trustOf(r, b.id) / 100) * 0.5 + tr(b, 'empathy') * 0.3 + tr(b, 'agreeableness') * 0.15 - a.record.promisesBroken * 0.14 + past.gratitude * 0.3 - past.grudge * 0.4 - wariness(b) * 0.2;
+    const p = (kinTie(b, a.id) && r.affinity > -20 ? 0.14 : 0) + 0.12 + (trustOf(r, b.id) / 100) * 0.5 + tr(b, 'empathy') * 0.3 + tr(b, 'agreeableness') * 0.15 - a.record.promisesBroken * 0.14 + past.gratitude * 0.3 - past.grudge * 0.4 - wariness(b) * 0.2;
     const amt = Math.round(Math.min(S.need * S.rng.range(9, 16), b.wealth * 0.18));
     if (amt > 20 && S.rng.chance(p)) {
       b.wealth -= amt;
@@ -274,7 +340,8 @@ const R: Record<string, Resolver> = {
     mood(a, 'motivation', 1);
     const b = businessOf(w, a);
     const job = a.job!;
-    let chance = 0.002 + tr(a, 'conscientiousness') * 0.03 + a.skill / 8000;
+    // Those on good form are noticed; those off it are passed over.
+    let chance = (0.002 + tr(a, 'conscientiousness') * 0.03 + a.skill / 8000) * (0.5 + a.form / 110);
     // Shared work breeds camaraderie — or friction, between ill-matched temperaments.
     if (b && S.rng.chance(0.3)) {
       const mates = [...b.ownerIds, ...b.employeeIds].filter((id) => id !== a.id).map((id) => w.people[id]);
@@ -645,6 +712,50 @@ const R: Record<string, Resolver> = {
     const theirs = ensureRel(S, b, subject);
     theirs.affinity = clamp(theirs.affinity + mine.affinity * 0.1 * weight * exaggeration, -100, 100);
     subject.reputation = clamp(subject.reputation + (mine.affinity / 100) * 0.6 * weight);
+  },
+
+  affair(S, a, c) {
+    const w = S.w;
+    const b = c.target!;
+    const partner = a.partnerId ? w.people[a.partnerId] : null;
+    if (!partner?.alive || partner.id === b.id) return R.court(S, a, c);
+    const r = ensureRel(S, a, b);
+    at(a, S.rng.pick(['park', 'market']), 'Away on an errand');
+    if (!r.affair) {
+      // The other must be willing.
+      const willing = 0.22 + compat(a, b) * 0.3 + r.affinity / 220 + r.romance / 180 - tr(b, 'honesty') * 0.34 - (b.partnerId ? 0.14 : 0) - Math.max(0, dr(b, 'principle')) * 0.18;
+      if (!S.rng.chance(clamp(willing, 0.03, 0.85))) {
+        bump(S, a, b, { aff: -5, tB: -6 });
+        r.romance = clamp(r.romance - 8);
+        mood(a, 'confidence', -5);
+        remember(S, a, 'rejection', b, `${b.name} would have nothing to do with it.`, 36);
+        logInteraction(S, a, b, `Made an advance to ${b.first}, who turned it down flat.`, `Turned down an advance from ${a.first}, who is spoken for.`, 'neg');
+        // An honest friend of the partner's does not keep it to themselves.
+        const bp = w.rels[relKey(b.id, partner.id)];
+        if (tr(b, 'honesty') > 0.62 && bp && bp.affinity > 28) {
+          bump(S, a, partner, { aff: -22, tB: -28, kind: 'betrayal' });
+          remember(S, partner, 'betrayal', a, `${a.name} made an advance to ${b.name}; ${b.first} told me.`, 72);
+          bump(S, b, partner, { aff: 5, tB: 8 });
+          mood(partner, 'happiness', -9);
+          mood(partner, 'stress', 9);
+          a.reputation = clamp(a.reputation - 3);
+          emit(S, { category: 'social', kind: 'affair', title: 'An advance reported', text: `${a.name} made an advance to ${b.name} — who went straight to ${partner.name} with it.`, actors: [a.id, partner.id, b.id], importance: 2, effects: `${partner.first}’s trust in ${a.first} −28.` });
+        }
+        return;
+      }
+      r.affair = { by: a.id, since: w.day, known: false };
+      a.record.secrets++;
+      recordDecision(S, a, `Began meeting ${b.name} in secret, behind ${partner.name}’s back.`, c.drivers);
+      (r.log ??= []).push({ day: w.day, text: `${a.name} and ${b.name} began meeting in secret.`, tone: 'neu' });
+    }
+    bump(S, a, b, { aff: 4, tA: 1.5, tB: 1.5, kind: 'coop' });
+    r.romance = clamp(r.romance + S.rng.range(6, 12));
+    mood(a, 'loneliness', -8);
+    mood(a, 'stress', 2 + tr(a, 'neuroticism') * 3);
+    mood(b, 'loneliness', -6);
+    logInteraction(S, a, b, `Met ${b.first} in secret.`, `Met ${a.first} in secret.`, 'pos');
+    // Sooner or later someone notices.
+    if (!r.affair.known && S.rng.chance(0.07 + tr(partner, 'emotionalIntelligence') * 0.1 + Math.min(w.day - r.affair.since, 60) / 900)) exposeAffair(S, a, b, S.rng.pick(['', ' — a neighbour saw them together', ' — a note was left where it could be found']));
   },
 
   mourn(S, a) {

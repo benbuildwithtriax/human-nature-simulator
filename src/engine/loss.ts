@@ -9,6 +9,7 @@
  */
 import { clamp, emit, lerp, mood, ownsBusiness, tr, type Sim } from './core';
 import { dr } from './inner';
+import { kinWord } from './kin';
 import { recall, reinforce, remember } from './memory';
 import { other, trustOf } from './relationships';
 import type { Grief, GriefStyle, LossCause, Person, Relationship } from './types';
@@ -27,6 +28,8 @@ export const GRIEF_STYLE_TEXT: Record<GriefStyle, string> = {
 export function roleOf(r: Relationship, survivor: Person, gone: Person): string {
   if (r.bond === 'married') return r.affinity < 0 ? 'estranged spouse' : gone.gender === 'f' ? 'wife' : gone.gender === 'm' ? 'husband' : 'spouse';
   if (r.bond === 'dating') return 'sweetheart';
+  const kin = kinWord(survivor, gone);
+  if (kin) return r.affinity <= -22 ? `estranged ${kin}` : kin;
   if (r.affinity <= -55) return 'enemy';
   if (r.affinity <= -22) return 'rival';
   if (r.kind === 'family') return 'dearest friend';
@@ -73,7 +76,7 @@ export function bereave(S: Sim, gone: Person, cause: LossCause): Bereavement {
     const bondW = r.bond === 'married' ? 30 * (0.3 + (0.7 * r.romance) / 100) : r.bond === 'dating' ? 16 * (0.3 + (0.7 * r.romance) / 100) : 0;
     const depends = role === 'employer' || role === 'business partner' || role === 'mentor';
     let attachment =
-      Math.max(0, aff) * 0.42 + Math.min(r.interactions, 50) * 0.22 * (aff > -10 ? 1 : 0) + (aff > 0 ? trustOf(r, o.id) * 0.12 : 0) + bondW * (aff > 0 ? 1 : 0.25) + (r.kind === 'family' ? 14 : 0) + (depends ? 7 : 0) + mem.gratitude * 14;
+      Math.max(0, aff) * 0.42 + Math.min(r.interactions, 50) * 0.22 * (aff > -10 ? 1 : 0) + (aff > 0 ? trustOf(r, o.id) * 0.12 : 0) + bondW * (aff > 0 ? 1 : 0.25) + (r.kind === 'family' ? 14 : 0) + (r.kin ? (aff > -22 ? 24 : 9) : 0) + (depends ? 7 : 0) + mem.gratitude * 14;
     // A recent quarrel, or an old wrong still held, blunts the loss.
     if (w.day - r.lastConflictDay < 15) attachment *= 0.8;
     attachment *= 1 - mem.grudge * 0.5;
@@ -143,7 +146,7 @@ export function bereave(S: Sim, gone: Person, cause: LossCause): Bereavement {
 }
 
 /** "their wife", "a close friend", "an acquaintance": a spouse or sweetheart is one's own; the rest are one of several. */
-const mine = (role: string) => (/wife|husband|spouse|sweetheart|mentor|protégé|employer|dearest/.test(role) ? `their ${role}` : `${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`);
+const mine = (role: string) => (/wife|husband|spouse|sweetheart|mentor|protégé|employer|dearest|mother|father|parent|estranged/.test(role) ? `their ${role}` : `${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`);
 
 function addGrief(p: Person, g: Grief) {
   p.griefs.push(g);

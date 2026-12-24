@@ -9,6 +9,7 @@ export const KIND_COLOR: Record<RelKind, string> = {
   acquaintance: '#5d5a54',
   friendship: '#00a888',
   family: '#d28e05',
+  kin: '#c9a25a',
   romantic: '#e24d8b',
   partnership: '#338ced',
   mentorship: '#9887ef',

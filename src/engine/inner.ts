@@ -83,10 +83,10 @@ export const MOTIVE: Record<DriveKey, Partial<Record<string, number>>> = {
   recognition: { campaign: 0.3, host: 0.28, compete: 0.18, mentor: 0.14, give: 0.14, pursue: 0.14, rest: -0.12 },
   security: { workHard: 0.18, seekJob: 0.22, invest: -0.34, foundBusiness: -0.32, proposePartnership: -0.18, give: -0.14, host: -0.1 },
   control: { foundBusiness: 0.24, campaign: 0.26, undermine: 0.1, manipulate: 0.12, confront: 0.12, compete: 0.14, confide: -0.14 },
-  belonging: { socialise: 0.26, host: 0.18, confide: 0.2, court: 0.14, reconcile: 0.2, rest: -0.2, confront: -0.16 },
+  belonging: { affair: 0.08, socialise: 0.26, host: 0.18, confide: 0.2, court: 0.14, reconcile: 0.2, rest: -0.2, confront: -0.16 },
   envy: { undermine: 0.18, compete: 0.22, gossip: 0.16, help: -0.1, give: -0.14 },
   fearOfFailure: { foundBusiness: -0.3, proposePartnership: -0.2, propose: -0.2, court: -0.14, pursue: -0.2, campaign: -0.24, invest: -0.14, study: 0.1, workHard: 0.1 },
-  principle: { manipulate: -0.4, undermine: -0.26, gossip: -0.1, help: 0.1 },
+  principle: { manipulate: -0.4, undermine: -0.26, gossip: -0.1, help: 0.1, affair: -0.45 },
 };
 
 /** Evidence needed before a drive is considered evident to an observer. */

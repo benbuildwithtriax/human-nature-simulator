@@ -1,9 +1,10 @@
 /** The event engine: economic cycles, scandals, festivals, crises, fortune and the passage of people. */
-import { SEASON, SEASONS, YEAR, aliveBusinesses, clamp, cr, emit, leaveJob, mood, ownsBusiness, tr, type Sim } from './core';
+import { SEASON, SEASONS, YEAR, aliveBusinesses, clamp, cr, emit, leaveJob, mood, ownsBusiness, recentEvent, tr, type Sim } from './core';
 import { ownerGone } from './economy';
 import { assignHome, createPerson, hire, type PersonSpec } from './generator';
 import { chooseLongGoal, chooseShortGoal } from './goals';
-import { GRIEF_STYLE_TEXT, bereave, closestHeir } from './loss';
+import { estateOf, minorAge, orphaned } from './kin';
+import { GRIEF_STYLE_TEXT, bereave } from './loss';
 import { remember } from './memory';
 import { bump, detachPerson } from './relationships';
 import { DRIVE_KEYS, type EconomicPhase, type EventCategory, type LossCause, type Opportunity, type Person, type Trace } from './types';
@@ -302,30 +303,58 @@ const CAUSE: Record<Removal, LossCause> = { left: 'departure', died: 'death', va
  * In every case relationships and history are kept — it is the survivors' memory of the bond that
  * makes a reaction possible. (For removal of the records themselves see `obliterate`.)
  */
-export function removePerson(S: Sim, p: Person, mode: Removal, text: string, divine = false) {
+export function removePerson(S: Sim, p: Person, mode: Removal, text: string, divine = false, cause?: number) {
   const { w } = S;
   if (!p.alive) return;
   // Everything that depends on the bonds as they stood must be read before any cleanup.
-  const heir = mode === 'died' ? closestHeir(S, p) : null;
+  const will = mode === 'died' ? estateOf(S, p) : null;
   const loss = bereave(S, p, CAUSE[mode]);
+  // What drove them to it, if the record shows it.
+  const why = cause ?? (mode === 'left' ? recentEvent(w, p.id, ['dismissal', 'layoff', 'bankruptcy', 'separation', 'breakup', 'affair', 'death', 'scandal', 'betrayal', 'dissolution'], 150)?.id : undefined);
 
   p.alive = false;
   p.departedDay = w.day;
   p.departedWhy = mode;
   p.recent = [];
   for (const d of p.decisions.slice(0, -3)) delete d.trace;
-  ownerGone(S, p);
+  // The departure is entered first, so that everything that follows from it can point back to it.
+  const ev = emit(S, {
+    category: cat(divine, 'social'),
+    kind: mode === 'died' ? 'death' : mode === 'vanished' ? 'disappearance' : mode === 'erased' ? 'erasure' : 'departure',
+    title: mode === 'died' ? 'A death' : mode === 'vanished' ? 'A disappearance' : mode === 'left' ? 'A departure' : 'Removed from the world',
+    text,
+    actors: [p.id, ...loss.grieving.slice(0, 4).map((x) => x.p.id)],
+    importance: 3,
+    cause: why,
+  });
+  ownerGone(S, p, ev.id);
   leaveJob(w, p);
   detachPerson(w, p.id);
   let estate = '';
-  if (mode === 'died') {
-    if (heir) {
-      heir.wealth += p.wealth;
-      estate = p.wealth > S.need * 10 ? ` ${heir.first} inherits ${cr(p.wealth)}.` : '';
-      if (p.wealth > S.need * 10) heir.timeline.push({ day: w.day, text: `Inherited ${cr(p.wealth)} from ${p.name}.`, category: 'personal', importance: 2 });
+  const worth = p.wealth > S.need * 10;
+  if (mode === 'died' && will) {
+    const total = p.wealth;
+    if (will.heirs.length || will.minors.length) {
+      for (const h of will.heirs) {
+        const sum = total * h.share;
+        h.p.wealth += sum;
+        if (sum > S.need * 10) h.p.timeline.push({ day: w.day, text: `Inherited ${cr(sum)} from ${p.name}.`, category: 'personal', importance: 2 });
+      }
+      if (will.minors.length) {
+        const held = total * will.minorShare;
+        w.economy.bank += held;
+        for (const m of will.minors) m.trust += held / will.minors.length;
+      }
+      const names = will.heirs.map((h) => `${h.p.first} (${h.as})`);
+      const small = will.minors.map((m) => `${m.first}, aged ${minorAge(m, w.day)}`);
+      estate = !worth
+        ? ''
+        : will.heirs.length === 1 && !small.length
+          ? ` ${will.heirs[0].p.first} inherits ${cr(total)}.`
+          : ` The estate of ${cr(total)} is divided: ${[...names, ...small.map((x) => `${x} (held in trust)`)].join(', ')}.`;
     } else {
-      w.economy.treasury += p.wealth;
-      estate = p.wealth > S.need * 10 ? ` With no heir, ${cr(p.wealth)} passes to the public purse.` : '';
+      w.economy.treasury += total;
+      estate = worth ? ` With no heir, ${cr(total)} passes to the public purse.` : '';
     }
   } else if (mode === 'vanished') {
     w.economy.bank += p.wealth;
@@ -341,7 +370,7 @@ export function removePerson(S: Sim, p: Person, mode: Removal, text: string, div
       id,
       list.filter((r) => r.a !== p.id && r.b !== p.id),
     );
-  p.timeline.push({ day: w.day, text, category: divine ? 'divine' : 'personal', importance: 3 });
+  orphaned(S, p, ev.id);
 
   const hard = loss.grieving.filter((x) => x.g.intensity >= 30);
   const names = hard.slice(0, 3).map((x) => `${x.p.first} (${x.g.role})`);
@@ -349,15 +378,7 @@ export function removePerson(S: Sim, p: Person, mode: Removal, text: string, div
     (loss.grieving.length ? `${loss.grieving.length} ${loss.grieving.length === 1 ? 'person feels' : 'people feel'} the loss${names.length ? ` — hardest hit: ${names.join(', ')}` : ''}.` : 'Few seem to notice.') +
     (loss.relieved.length ? ` ${loss.relieved.length} ${loss.relieved.length === 1 ? 'feels' : 'feel'} something closer to relief.` : '') +
     estate;
-  emit(S, {
-    category: cat(divine, 'social'),
-    kind: mode === 'died' ? 'death' : mode === 'vanished' ? 'disappearance' : mode === 'erased' ? 'erasure' : 'departure',
-    title: mode === 'died' ? 'A death' : mode === 'vanished' ? 'A disappearance' : mode === 'left' ? 'A departure' : 'Removed from the world',
-    text,
-    actors: [p.id, ...loss.grieving.slice(0, 4).map((x) => x.p.id)],
-    importance: 3,
-    effects,
-  });
+  ev.effects = effects;
   // Those hit hardest are news in their own right.
   for (const { p: o, g } of loss.grieving.slice(0, 2)) {
     if (g.intensity < 45) continue;
@@ -372,6 +393,7 @@ export function removePerson(S: Sim, p: Person, mode: Removal, text: string, div
       actors: [o.id],
       importance: 2,
       effects: `Grief ${Math.round(g.intensity)} of 100; this will shape what ${o.first} does for weeks.`,
+      cause: ev.id,
     });
   }
 }
@@ -437,6 +459,26 @@ export function obliterate(S: Sim, p: Person): number {
   amended += e0 - (w.events.length + w.chronicle.length);
   for (const k in w.marks) if ((w.marks as unknown as Record<string, unknown>)[k] === p.id) delete (w.marks as unknown as Record<string, unknown>)[k];
   w.promises = w.promises.filter((x) => x.from !== p.id && x.to !== p.id);
+  // Blood ties, children and the threads of story are amended too.
+  for (const id of w.roster) {
+    const o = w.people[id];
+    if (o.kin.some((k) => k.id === p.id)) o.kin = o.kin.filter((k) => k.id !== p.id);
+    if (o.burden && word.test(o.burden.text)) delete o.burden;
+  }
+  for (const key in w.rels) {
+    const r = w.rels[key];
+    if (r.log) r.log = r.log.filter((x) => !named(x.text) && !word.test(x.text));
+    if (r.strainWhy && (r.strainWhy.who === p.id || word.test(r.strainWhy.text))) delete r.strainWhy;
+    if (r.elder === p.id) delete r.elder;
+  }
+  for (const m of w.minors) {
+    m.parents = m.parents.filter((x) => x !== p.id);
+    if (m.guardian === p.id) m.guardian = m.parents.find((x) => w.people[x]?.alive && x !== p.id) ?? null;
+  }
+  w.stories = w.stories.filter((s) => !s.cast.includes(p.id) && !named(s.title));
+  for (const s of w.stories) s.beats = s.beats.filter((b) => !named(b.text));
+  const live = new Set(w.events.filter((e) => !e.actors.includes(p.id) && !named(e.text)).map((e) => e.id));
+  for (const e of w.events) if (e.cause !== undefined && !live.has(e.cause)) delete e.cause;
   w.news = w.news.filter((n) => n.about !== p.id && n.other !== p.id);
   for (const n of w.news) {
     n.knowers = n.knowers.filter((x) => x !== p.id);
@@ -535,9 +577,9 @@ function population(S: Sim) {
   const { w, rng } = S;
   if (w.day % YEAR === 0) for (const p of S.alive) p.age++;
   for (const p of [...S.alive]) {
-    if (p.age > 70 && rng.chance((p.age - 68) * 0.0005)) {
+    if (p.age > 58 && rng.chance(Math.max((p.age - 68) * 0.0005, (p.age - 58) ** 2 * 0.000011))) {
       removePerson(S, p, 'died', `${p.name} has died peacefully at the age of ${p.age}, after ${w.day - p.arrivedDay} recorded days in ${w.name}.`);
-    } else if (!p.office && !p.married && ((p.mood.happiness < 22 && p.hardship > 5) || (p.mood.happiness < 18 && p.mood.loneliness > 72)) && rng.chance(0.035)) {
+    } else if (!p.office && !p.married && !w.minors.some((m) => m.guardian === p.id) && ((p.mood.happiness < 22 && p.hardship > 5) || (p.mood.happiness < 18 && p.mood.loneliness > 72)) && rng.chance(0.035)) {
       removePerson(S, p, 'left', `${p.name} has left ${w.name} for good — ${p.hardship > 5 ? 'driven out by poverty' : 'worn down by loneliness'}.`);
     }
   }

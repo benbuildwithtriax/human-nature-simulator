@@ -16,6 +16,7 @@ import { STARTUP_COST, clamp, compat, ownsBusiness, tr, type Sim } from './core'
 import { TRAIT_LABEL } from './data';
 import { boostsFor } from './goals';
 import { DRIVE_FACTOR, MOTIVE, dr } from './inner';
+import { kinTie, kinWord } from './kin';
 import { activeGrief, griefLoad } from './loss';
 import { burden, recall, wariness } from './memory';
 import { other, trustOf } from './relationships';
@@ -47,7 +48,8 @@ export type ActionType =
   | 'host'
   | 'compete'
   | 'mourn'
-  | 'search';
+  | 'search'
+  | 'affair';
 
 export const ACTION_LABEL: Record<ActionType, string> = {
   socialise: 'Spend time with',
@@ -76,6 +78,7 @@ export const ACTION_LABEL: Record<ActionType, string> = {
   compete: 'Compete against',
   mourn: 'Mourn',
   search: 'Search for the missing',
+  affair: 'Meet in secret with',
 };
 
 /** A factor as scored. */
@@ -102,7 +105,7 @@ export interface Mind {
 }
 
 /** Acts of the moment vs. acts of patience — impulsiveness tilts between them. */
-const IMPULSIVE: ActionType[] = ['invest', 'confront', 'court', 'host', 'propose', 'foundBusiness', 'gossip', 'undermine'];
+const IMPULSIVE: ActionType[] = ['invest', 'confront', 'court', 'host', 'propose', 'foundBusiness', 'gossip', 'undermine', 'affair'];
 const PATIENT: ActionType[] = ['workHard', 'study', 'mentor', 'reconcile', 'seekJob'];
 
 /** [weight of gratitude, weight of grudge] toward the target, by action. */
@@ -124,7 +127,7 @@ const REMEMBERED: Partial<Record<ActionType, [number, number]>> = {
 
 /** How grief bends a day, by the way this person is carrying it. Scaled by the weight of grief. */
 const GRIEVING: Record<string, Partial<Record<ActionType, number>>> = {
-  all: { court: -1.2, propose: -1, host: -0.8, foundBusiness: -0.6, campaign: -1, invest: -0.3, gossip: -0.35, compete: -0.35, manipulate: -0.3, proposePartnership: -0.5 },
+  all: { court: -1.2, affair: -1, propose: -1, host: -0.8, foundBusiness: -0.6, campaign: -1, invest: -0.3, gossip: -0.35, compete: -0.35, manipulate: -0.3, proposePartnership: -0.5 },
   withdraw: { rest: 0.55, socialise: -0.35, workHard: -0.25, gossip: -0.3 },
   seek: { confide: 0.5, socialise: 0.25, rest: -0.1 },
   work: { workHard: 0.3, study: 0.1, rest: 0.1 },
@@ -251,6 +254,8 @@ export function survey(S: Sim, p: Person): Choice[] {
   /** Being seen with those who matter appeals to the ambitious and the recognition-hungry. */
   const nearPower = (o: Person): Term[] => (o.office || o.influence > 72 ? [{ label: `${o.first}’s standing`, kind: 'situation', v: 0.06 + T('ambition') * 0.1 + Math.max(0, dr(p, 'recognition')) * 0.14 }] : []);
   const fond = (o: Person, aff: number, scale: number): Term => f(aff >= 0 ? `fondness for ${o.first}` : `coolness toward ${o.first}`, 'bond', aff / scale);
+  /** Blood counts for something even where there is little warmth — unless there is real bad blood. */
+  const blood = (o: Person, aff: number, v: number): Term[] => (kinTie(p, o.id) && aff > -30 ? [f(`${o.first} is their ${kinWord(p, o)}`, 'bond', v)] : []);
 
   // --- Company ---------------------------------------------------------
   const friendly = rels.filter((x) => x.r.affinity > -10);
@@ -289,7 +294,11 @@ export function survey(S: Sim, p: Person): Choice[] {
     const suffering = S.alive.filter((o) => o.id !== p.id && o.hardship > 2);
     if (suffering.length) needy.push(rng.pick(suffering));
   }
-  const sufferer = best(needy, (o) => o.mood.stress + o.hardship * 20 + griefLoad(o) * 60);
+  for (const k of p.kin) {
+    const o = w.people[k.id];
+    if (o?.alive && (o.hardship > 0 || o.mood.stress > 72) && !needy.includes(o)) needy.push(o);
+  }
+  const sufferer = best(needy, (o) => o.mood.stress + o.hardship * 20 + griefLoad(o) * 60 + (kinTie(p, o.id) ? 18 : 0));
   if (sufferer) {
     const mourning = griefLoad(sufferer);
     const level = Math.max(sufferer.mood.stress / 100, sufferer.hardship > 1 ? 1 : 0, mourning > 0.3 ? 0.6 + mourning * 0.4 : 0);
@@ -302,19 +311,20 @@ export function survey(S: Sim, p: Person): Choice[] {
         f(mourning > 0.3 && sufferer.hardship <= 1 ? `empathy for ${sufferer.first}’s loss` : `empathy for ${sufferer.first}’s trouble`, 'trait', 1.25 * T('empathy') * level),
         t('agreeableness', 0.25),
         fond(sufferer, aff, 250),
+        ...blood(sufferer, aff, 0.22),
         f('ambition without sympathy', 'trait', -0.35 * T('ambition') * (1 - T('empathy'))),
       ],
       { target: sufferer },
     );
     if (sufferer.hardship > 1 && sufferer.wealth < need * 4 && days > 30)
-      add('give', -0.32, [t('empathy', 1.15), fond(sufferer, aff, 200), t('agreeableness', 0.2), f('self-interest', 'trait', -0.3 * (1 - T('honesty')) * T('ambition')), f('means to spare', 'money', 0)], { target: sufferer });
+      add('give', -0.32, [t('empathy', 1.15), fond(sufferer, aff, 200), ...blood(sufferer, aff, 0.3), t('agreeableness', 0.2), f('self-interest', 'trait', -0.3 * (1 - T('honesty')) * T('ambition')), f('means to spare', 'money', 0)], { target: sufferer });
   }
   if ((p.hardship > 0 || days < 3) && w.promises.filter((x) => x.from === p.id).length < 2) {
     const lender = best(
       rels.filter((x) => x.o.wealth > need * 40 && x.r.affinity > 5),
       (x) => trustOf(x.r, x.o.id) + x.o.wealth / 100,
     );
-    if (lender) add('askLoan', 0, [f('financial hardship', 'money', 0.55 + (p.hardship > 2 ? 0.3 : 0)), f('little pride to swallow', 'trait', 0.25 * (1 - T('assertiveness') * 0.5))], { target: lender.o });
+    if (lender) add('askLoan', 0, [f('financial hardship', 'money', 0.55 + (p.hardship > 2 ? 0.3 : 0)), ...blood(lender.o, lender.r.affinity, 0.12), f('little pride to swallow', 'trait', 0.25 * (1 - T('assertiveness') * 0.5))], { target: lender.o });
   } else if (days < 14 && !w.promises.some((x) => x.from === p.id)) {
     // The improvident borrow before they must, to keep living as they like.
     const lender = best(
@@ -326,13 +336,35 @@ export function survey(S: Sim, p: Person): Choice[] {
 
   // --- Love ------------------------------------------------------------
   if (!p.partnerId && p.age >= 20) {
-    const prospects = rels.filter((x) => !x.o.partnerId && x.r.affinity > 12 && p.attracted.includes(x.o.gender) && x.o.attracted.includes(p.gender) && Math.abs(x.o.age - p.age) <= 16 && x.o.age >= 20);
+    const prospects = rels.filter((x) => !x.o.partnerId && !x.r.kin && x.r.affinity > 12 && p.attracted.includes(x.o.gender) && x.o.attracted.includes(p.gender) && Math.abs(x.o.age - p.age) <= 16 && x.o.age >= 20);
     const beloved = best(prospects, (x) => x.r.romance * 1.5 + x.r.affinity + compat(p, x.o) * 40);
     if (beloved) add('court', 0.12, [m('loneliness', 0.55), t('extraversion', 0.22), f(`attraction to ${beloved.o.first}`, 'bond', beloved.r.romance / 160), m('confidence', 0.15)], { target: beloved.o });
   } else if (p.partnerId) {
     const x = rels.find((y) => y.o.id === p.partnerId);
     if (x && !p.married && x.r.romance > 78 && w.day - x.r.bondDay > 18) add('propose', 0.7, [f(`devotion to ${x.o.first}`, 'bond', 0), t('impulsiveness', 0.2)], { target: x.o });
-    if (x) add('court', 0.3, [t('agreeableness', 0.3), t('emotionalIntelligence', 0.25), p.married ? f('the settled habits of marriage', 'situation', -0.1) : f(`devotion to ${x.o.first}`, 'bond', 0.15)], { target: x.o });
+    if (x) add('court', 0.3, [t('agreeableness', 0.3), t('emotionalIntelligence', 0.25), p.married ? f('the settled habits of marriage', 'situation', -0.1) : f(`devotion to ${x.o.first}`, 'bond', 0.15), ...((x.r.strain ?? 0) > 12 ? [f('trouble at home', 'bond', -(x.r.strain ?? 0) / 110)] : [])], { target: x.o });
+    // A bond gone cold leaves room for someone else — for those whose scruples allow it.
+    if (x && (x.r.affinity < 46 || (x.r.strain ?? 0) > 22 || T('honesty') < 0.34) && w.day - x.r.bondDay > 25) {
+      const lover = best(
+        rels.filter((y) => y.o.id !== x.o.id && !y.r.kin && y.r.affinity > 22 && (y.r.romance >= 12 || y.r.affinity >= 48) && p.attracted.includes(y.o.gender) && y.o.attracted.includes(p.gender) && Math.abs(y.o.age - p.age) <= 16 && y.o.age >= 20),
+        (y) => y.r.romance * 1.5 + y.r.affinity + compat(p, y.o) * 40,
+      );
+      if (lover)
+        add(
+          'affair',
+          -0.22,
+          [
+            f(p.married ? 'a marriage gone cold' : 'a courtship gone cold', 'bond', clamp((58 - x.r.affinity) / 110, 0, 0.55)),
+            tn('honesty', 0.55, 'flexible scruples'),
+            m('loneliness', 0.35),
+            f(`attraction to ${lover.o.first}`, 'bond', lover.r.romance / 90 + lover.r.affinity / 300),
+            t('conscientiousness', -0.25, 'a sense of duty'),
+            f('a reputation to lose', 'situation', -Math.max(0, p.reputation - 50) / 170),
+            ...(w.minors.some((c) => c.parents.includes(p.id)) ? [f('the children', 'situation', -0.15)] : []),
+          ],
+          { target: lover.o },
+        );
+    }
   }
 
   // --- Work & learning -------------------------------------------------

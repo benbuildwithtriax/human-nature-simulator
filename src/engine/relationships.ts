@@ -1,4 +1,4 @@
-import { clamp, compat, emit, tr, type Sim } from './core';
+import { clamp, compat, emit, recentEvent, tr, type Sim } from './core';
 import { recall, remember, wariness } from './memory';
 import type { Person, RelKind, Relationship, World } from './types';
 
@@ -103,12 +103,23 @@ export function classify(r: Relationship): RelKind {
   if (r.affinity <= -55) return 'hostility';
   if (r.affinity <= -22) return 'rivalry';
   if (Math.min(r.trustAB, r.trustBA) < 22 && r.affinity < 15) return 'distrust';
+  if (r.kin) return 'kin';
   if (r.affinity >= 80 && avgTrust(r) >= 76 && r.interactions >= 45) return 'family';
   if (r.mentorId) return 'mentorship';
   if (r.businessId) return 'partnership';
   if (r.romance >= 50) return 'romantic';
   if (r.affinity >= 30) return 'friendship';
   return 'acquaintance';
+}
+
+const prev0 = (r: Relationship) => r.kind;
+
+/**
+ * Where a couple's feeling for one another settles once the first glow has passed: well-matched,
+ * easy-going people stay close; ill-matched ones cool. 20–90.
+ */
+export function maritalSetPoint(a: Person, b: Person, r: Relationship): number {
+  return clamp(26 + compat(a, b) * 34 + (tr(a, 'agreeableness') + tr(b, 'agreeableness') - 1) * 22 + (tr(a, 'emotionalIntelligence') + tr(b, 'emotionalIntelligence') - 1) * 10 + r.romance * 0.16 - (tr(a, 'neuroticism') + tr(b, 'neuroticism') - 1) * 10, 20, 90);
 }
 
 export const NEGATIVE_KINDS: RelKind[] = ['rivalry', 'distrust', 'hostility'];
@@ -131,6 +142,7 @@ export const REL_LABEL: Record<RelKind, string> = {
   distrust: 'Distrust',
   hostility: 'Hostility',
   family: 'Family-like bond',
+  kin: 'Kin',
 };
 
 export function friendsOf(S: Sim, p: Person): number {
@@ -172,11 +184,21 @@ export function evaluateRelationships(S: Sim) {
       if (!(r.betrayals && r.trustBA < 45 && recall(b, a.id).grudge > 0.2)) r.trustBA += (45 - r.trustBA) * 0.012;
     }
 
-    // Couples: strain ends things.
+    // Couples: the glow settles into whatever the two of them can sustain, and strain ends things.
     if (r.bond !== 'none') {
-      const limit = r.bond === 'married' ? -5 : 12;
+      const set = maritalSetPoint(a, b, r);
+      if (r.affinity > set) r.affinity += (set - r.affinity) * 0.022;
+      if (r.bond === 'married' && r.romance > 40 && idle > 2) r.romance = Math.max(40, r.romance - 0.12);
+      // A couple with children to think of will put up with more before parting.
+      const children = r.bond === 'married' && w.minors.some((m) => m.parents.includes(a.id) && m.parents.includes(b.id));
+      const limit = r.bond === 'married' ? (children ? -14 : -5) : 12;
       if (r.affinity < limit || (r.bond === 'dating' && r.romance < 28)) {
         const wasMarried = r.bond === 'married';
+        // Why it ended, where the record shows it.
+        const blow = recentEvent(w, a.id, ['affair'], 60) ?? (((r.strain ?? 0) > 20 || (r.lastQuarrelDay ?? -999) > w.day - 40) ? recentEvent(w, a.id, ['quarrel'], 60) : undefined);
+        const reason = blow?.kind === 'affair' && blow.actors.includes(b.id) ? ' The affair that came to light ended it.' : blow && r.strainWhy ? ` The strain had been building since ${r.strainWhy.text}.` : '';
+        r.strain = 0;
+        delete r.strainWhy;
         r.bond = 'none';
         r.romance = Math.min(r.romance, 15);
         a.partnerId = null;
@@ -193,12 +215,11 @@ export function evaluateRelationships(S: Sim) {
           category: 'social',
           kind: wasMarried ? 'separation' : 'breakup',
           title: wasMarried ? 'A marriage ends' : 'A courtship ends',
-          text: wasMarried
-            ? `${a.name} and ${b.name} have separated after ${w.day - r.bondDay} days of marriage.`
-            : `${a.name} and ${b.name} are no longer courting.`,
+          text: (wasMarried ? `${a.name} and ${b.name} have separated after ${Math.max(1, w.day - r.bondDay)} days of marriage.` : `${a.name} and ${b.name} are no longer courting.`) + reason,
           actors: [a.id, b.id],
           importance: wasMarried ? 3 : 2,
           effects: 'Happiness down, loneliness up for both.',
+          cause: blow?.id,
         });
       }
     }
@@ -208,6 +229,11 @@ export function evaluateRelationships(S: Sim) {
     if (r.kind === 'friendship' && k === 'acquaintance' && r.affinity >= 20) k = 'friendship';
     if (r.kind === 'rivalry' && k === 'acquaintance' && r.affinity <= -14) k = 'rivalry';
     if (r.kind === 'family' && k === 'friendship' && r.affinity >= 68) k = 'family';
+    // Blood is not announced as news; only its souring or mending is.
+    if (k === 'kin' || (prev0(r) === 'kin' && k !== 'rivalry' && k !== 'hostility' && k !== 'distrust')) {
+      r.kind = k;
+      continue;
+    }
     if (k !== r.kind) {
       const prev = r.kind;
       const settled = w.day - r.kindDay >= 4;

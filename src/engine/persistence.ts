@@ -12,11 +12,14 @@ const KEY = 'human-nature-simulator.world';
  * of state from the day it is loaded: nobody gains memories of things that were never recorded.
  * Drives are derived from the seed and the person's id, so they are the same values a society
  * created fresh from that seed would have been given.
+ *
+ * v5 → v6 added kinship and children, causal links between events, the history kept for each pair,
+ * pressure on households and on work, and story threads. These also begin from the day of loading.
  */
 export function migrate(w: World): boolean {
   if (!w || !w.people || !w.roster?.length) return false;
   if (w.version === WORLD_VERSION) return true;
-  if (w.version !== 4) return false;
+  if (w.version !== 4 && w.version !== 5) return false;
   for (const id of w.roster) {
     const p = w.people[id];
     p.memories ??= [];
@@ -25,12 +28,18 @@ export function migrate(w: World): boolean {
     p.recent ??= [];
     // The old single removal is closest to what is now called erasure with records kept.
     if (p.departedWhy === 'removed') p.departedWhy = 'erased';
+    // v5 → v6: kinship, working form. Nobody is given relations they never had: a society founded
+    // before kinship was recorded simply has none on record, and families begin with its next births.
+    p.kin ??= [];
+    p.form ??= Math.round(58 + (p.traits.conscientiousness - 50) * 0.3);
   }
   w.news ??= [];
   w.circles ??= [];
   w.chronicle ??= [];
   w.marks ??= { day: w.day };
   w.politics.graft ??= 0;
+  w.minors ??= [];
+  w.stories ??= [];
   w.version = WORLD_VERSION;
   return true;
 }
