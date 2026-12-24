@@ -1,4 +1,4 @@
-import { BASE_NEED, clamp, makeSim, totalMoney, tr } from './core';
+import { BASE_NEED, clamp, makeSim, totalMoney, tr, FOUNDERS, TOWN_SCALE, scaled } from './core';
 import { BACKGROUNDS, BUSINESS_NAMES, FIRST_F, FIRST_M, FIRST_N, LAST, LOCATIONS, MOTTOS, OCCUPATIONS, PUBLIC_TITLES, TEMPERAMENTS, TOWN_A, TOWN_B, TRAIT_PHRASES, type OccupationDef } from './data';
 import { chooseLongGoal, chooseShortGoal } from './goals';
 import { ensureRel } from './relationships';
@@ -218,8 +218,8 @@ export function createWorld(seed: string): World {
       phaseDaysLeft: 0,
       priceIndex: 1,
       wageIndex: 1,
-      treasury: 9000,
-      bank: 14000,
+      treasury: 9000 * TOWN_SCALE,
+      bank: 14000 * TOWN_SCALE,
       supply: 0,
       baseSupply: 0,
       lastSpending: 0,
@@ -252,15 +252,16 @@ export function createWorld(seed: string): World {
     stories: [],
   };
 
-  // --- Forty individuals -------------------------------------------------
+  // --- The founders ------------------------------------------------------
   const occs = rng.shuffle([...OCCUPATIONS]);
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < FOUNDERS; i++) {
     createPerson(w, rng, { occupation: (i < occs.length ? occs[i] : rng.pick(OCCUPATIONS)).title });
   }
   const people = w.roster.map((id) => w.people[id]);
 
   // --- Enterprises -------------------------------------------------------
-  const sectors: Sector[] = ['food', 'hospitality', 'goods', 'craft', 'finance', 'press', 'health', 'farm', 'food'];
+  const trades: Sector[] = ['food', 'hospitality', 'goods', 'craft', 'finance', 'press', 'health', 'farm', 'food'];
+  const sectors: Sector[] = Array.from({ length: scaled(trades.length) }, (_, i) => trades[i % trades.length]);
   const drive = (p: Person) => p.traits.ambition + p.traits.conscientiousness * 0.6 + p.traits.riskTolerance * 0.4 + p.age * 0.4;
   for (const sector of sectors) {
     const free = people.filter((p) => !p.job);
@@ -279,11 +280,11 @@ export function createWorld(seed: string): World {
   const civicSectors: Sector[] = ['education', 'civic', 'health', 'arts'];
   let publicPosts = 0;
   for (const p of rng.shuffle(people.filter((x) => !x.job && civicSectors.includes(x.sector)))) {
-    if (publicPosts >= 7) break;
+    if (publicPosts >= scaled(7)) break;
     hirePublic(w, p);
     publicPosts++;
   }
-  const leaveIdle = 4;
+  const leaveIdle = scaled(4);
   const rest = rng.shuffle(people.filter((x) => !x.job));
   for (let i = 0; i < rest.length - leaveIdle; i++) {
     const b = businesses.slice().sort((x, y) => x.employeeIds.length - y.employeeIds.length)[0];
@@ -319,10 +320,10 @@ export function createWorld(seed: string): World {
   const compatible = (a: Person, b: Person) => !kinTie(a, b.id) && a.attracted.includes(b.gender) && b.attracted.includes(a.gender) && Math.abs(a.age - b.age) <= 12;
   let couples = 0;
   for (const a of unpaired()) {
-    if (couples >= 5 || a.partnerId) continue;
+    if (couples >= scaled(5) || a.partnerId) continue;
     const b = unpaired().find((x) => x.id !== a.id && compatible(a, x));
     if (!b) continue;
-    const married = couples < 3;
+    const married = couples < scaled(3);
     const r = seedRel(a, b, rng.int(55, 85), rng.int(66, 84), rng.int(30, 60));
     r.romance = rng.int(72, 95);
     r.bond = married ? 'married' : 'dating';
@@ -337,11 +338,11 @@ export function createWorld(seed: string): World {
     const [a, b] = rng.sample(people, 2);
     return w.rels[a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`] ? null : ([a, b] as const);
   };
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < scaled(14); i++) {
     const pr = pair();
     if (pr) seedRel(pr[0], pr[1], rng.int(38, 68), rng.int(60, 80), rng.int(12, 40));
   }
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < scaled(5); i++) {
     const pr = pair();
     if (pr) {
       const r = seedRel(pr[0], pr[1], -rng.int(28, 52), rng.int(18, 36), rng.int(6, 20));
@@ -349,12 +350,12 @@ export function createWorld(seed: string): World {
       r.lastConflictDay = -rng.int(5, 60);
     }
   }
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < scaled(16); i++) {
     const pr = pair();
     if (pr) seedRel(pr[0], pr[1], rng.int(4, 26), rng.int(40, 58), rng.int(2, 8));
   }
   const elders = people.filter((p) => p.age > 42 && p.skill > 62);
-  for (const m of rng.sample(elders, 3)) {
+  for (const m of rng.sample(elders, Math.min(elders.length, scaled(3)))) {
     const y = people.filter((p) => p.age < m.age - 12 && p.sector === m.sector && p.id !== m.id)[0] ?? people.filter((p) => p.age < m.age - 14 && p.id !== m.id)[0];
     if (!y) continue;
     const r = seedRel(m, y, rng.int(30, 52), rng.int(60, 76), rng.int(10, 30));
@@ -392,7 +393,7 @@ export function createWorld(seed: string): World {
     category: 'social',
     kind: 'founding',
     title: `The census of ${w.name}`,
-    text: `Forty souls${w.minors.length ? `, ${w.minors.length} children` : ''}, ${businesses.length} enterprises and one Steward — ${steward.name}. The record begins.`,
+    text: `${people.length} souls${w.minors.length ? `, ${w.minors.length} children` : ''}, ${businesses.length} enterprises and one Steward — ${steward.name}. The record begins.`,
     actors: [steward.id],
     importance: 3,
   });

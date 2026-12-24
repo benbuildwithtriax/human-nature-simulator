@@ -2,6 +2,12 @@ import { RNG } from './rng';
 import type { Business, EventCategory, MoodKey, Person, Relationship, SimEvent, Trace, TraitKey, World } from './types';
 
 export const BASE_NEED = 16;
+/** How many adults a new society is founded with. Everything that is "per town" is sized from this. */
+export const FOUNDERS = 100;
+/** Size relative to the forty-person towns the rates were first tuned on. */
+export const TOWN_SCALE = FOUNDERS / 40;
+/** A count tuned for forty people, restated for a town of this size. */
+export const scaled = (n: number) => Math.max(1, Math.round(n * TOWN_SCALE));
 export const YEAR = 120;
 export const SEASON = 30;
 export const STARTUP_COST = 2200;

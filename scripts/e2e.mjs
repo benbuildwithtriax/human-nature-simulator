@@ -64,7 +64,27 @@ try {
   page.on('pageerror', (e) => errors.push(e.message));
 
   const text = () => page.evaluate(() => document.body.innerText);
-  const world = () => page.evaluate((k) => JSON.parse(localStorage.getItem(k) || 'null'), KEY);
+  // The society is saved to IndexedDB, a moment after each change.
+  const saved = async () => {
+    await sleep(350);
+    return page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const open = indexedDB.open('human-nature-simulator', 1);
+          open.onupgradeneeded = () => open.result.createObjectStore('society');
+          open.onerror = () => resolve(null);
+          open.onsuccess = () => {
+            const get = open.result.transaction('society', 'readonly').objectStore('society').get('current');
+            get.onsuccess = () => {
+              open.result.close();
+              resolve(typeof get.result === 'string' ? get.result : null);
+            };
+            get.onerror = () => resolve(null);
+          };
+        }),
+    );
+  };
+  const world = async () => JSON.parse((await saved()) || 'null');
   const day = async () => Number(await page.evaluate(() => document.querySelector('header .num.text-2xl')?.textContent ?? -1));
   const click = async (label, sel = 'button', scope = 'body') => {
     const done = await page.evaluate(
@@ -109,7 +129,14 @@ try {
 
   console.log('\nFirst visit');
   await page.goto(URL, { waitUntil: 'networkidle0' });
-  await page.evaluate(() => localStorage.clear());
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        localStorage.clear();
+        const del = indexedDB.deleteDatabase('human-nature-simulator');
+        del.onsuccess = del.onerror = del.onblocked = () => resolve(null);
+      }),
+  );
   await page.reload({ waitUntil: 'networkidle0' });
   await sleep(400);
   ok('a welcome appears on the first visit', !!(await page.$('[data-testid=welcome]')));
@@ -191,7 +218,7 @@ try {
   ok('a disappearance leaves people hoping, not mourning', w.people[liked.id].departedWhy === 'vanished' && hoping.length > 0, `${hoping.length} still expect ${liked.first} back`);
   const victim = living().find((p) => p.id !== liked.id && friends(p) > 0);
   await removeVia(victim.id, 'obliterate', 'complete erasure');
-  const raw = await page.evaluate((k) => localStorage.getItem(k), KEY);
+  const raw = await saved();
   w = JSON.parse(raw);
   ok('complete erasure leaves no trace anywhere in the saved society', !raw.includes(victim.name) && !w.people[victim.id] && !Object.keys(w.rels).some((k) => k.split('|').includes(victim.id)));
   ok('…and nobody grieves', !w.roster.some((id) => w.people[id].griefs.some((g) => g.about === victim.id)));
@@ -265,9 +292,11 @@ try {
   await click('+1');
   w = await world();
   ok('…with griefs and memories intact', w.day === before.day + 1 && w.roster.some((id) => w.people[id].griefs.length > 0) && w.roster.some((id) => w.people[id].memories.length > 2));
-  // An older save: strip everything this version added and mark it as version 4.
-  await page.evaluate((k) => {
-    const o = JSON.parse(localStorage.getItem(k));
+  // An older save, as earlier versions left it: in localStorage, without anything this version
+  // added, and marked as version 4.
+  const current = await saved();
+  await page.evaluate((k, current) => {
+    const o = JSON.parse(current);
     for (const id of o.roster) for (const f of ['memories', 'inner', 'griefs', 'recent', 'widowedDay', 'kin', 'form', 'burden', 'warnedDay']) delete o.people[id][f];
     for (const f of ['news', 'circles', 'chronicle', 'marks', 'minors', 'stories']) delete o[f];
     for (const k in o.rels) for (const f of ['kin', 'elder', 'strain', 'strainWhy', 'lastQuarrelDay', 'affair', 'log']) delete o.rels[k][f];
@@ -279,10 +308,24 @@ try {
     window.addEventListener('beforeunload', (e) => e.stopImmediatePropagation(), true);
     localStorage.setItem(k, JSON.stringify(o));
     Storage.prototype.setItem = () => {};
-  }, KEY);
+    IDBObjectStore.prototype.put = () => {
+      throw new Error('saving is off for this step');
+    };
+    return new Promise((resolve) => {
+      const open = indexedDB.open('human-nature-simulator', 1);
+      open.onsuccess = () => {
+        const t = open.result.transaction('society', 'readwrite');
+        t.objectStore('society').delete('current');
+        t.oncomplete = () => {
+          open.result.close();
+          resolve(null);
+        };
+      };
+    });
+  }, KEY, current);
   await page.reload({ waitUntil: 'networkidle0' });
   await sleep(300);
-  ok('a save from the previous version opens on the same day', (await day()) === w.day, `day ${await day()}`);
+  ok('a save from an earlier version, kept in localStorage, opens on the same day', (await day()) === w.day, `day ${await day()}`);
   await click('+7');
   const up = await world();
   ok('…is upgraded, and runs on', up?.version === 6 && Array.isArray(up.stories) && Array.isArray(up.minors) && up.roster.every((id) => Array.isArray(up.people[id].kin) && typeof up.people[id].form === 'number') && up.day === w.day + 7 && up.roster.every((id) => up.people[id].inner && Array.isArray(up.people[id].memories)));
@@ -290,7 +333,7 @@ try {
   console.log('\nLaboratory');
   await go('#/lab');
   const dayBefore = await day();
-  const fpBefore = await page.evaluate((k) => localStorage.getItem(k)?.length, KEY);
+  const fpBefore = (await saved())?.length;
   await click('Boom or bust');
   await click('30 days');
   const runOnce = async () => {
@@ -307,7 +350,28 @@ try {
   ok('a comparison chart is drawn', !!(await page.$('[data-testid=lab-results] svg')));
   const fp2 = await runOnce();
   ok('running the same design again reproduces it exactly', fp1.join() === fp2.join(), fp2.join(' '));
-  ok('the society being watched is untouched', (await day()) === dayBefore && (await page.evaluate((k) => localStorage.getItem(k)?.length, KEY)) === fpBefore);
+  ok('the society being watched is untouched', (await day()) === dayBefore && (await saved())?.length === fpBefore);
+
+  console.log('\nLaboratory — replication');
+  const runMany = async () => {
+    await click('Run the experiment');
+    await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Run the experiment' && !b.disabled) && document.querySelector('[data-testid=lab-replicated]'), { timeout: 300000 });
+    await sleep(200);
+    return page.$eval('[data-testid=lab-replicated] table', (t) => t.innerText);
+  };
+  await click('5 times');
+  const rep1 = await runMany();
+  ok('the same comparison runs five times over', /5 runs of each/i.test(await page.$eval('[data-testid=lab-replicated]', (e) => e.innerText)) && /±/.test(rep1));
+  ok('each difference is reported with how often it held', /(higher|lower) in \d\/5/.test(rep1), (rep1.match(/[^\n]*(?:higher|lower) in \d\/5/) ?? [''])[0].trim());
+  const dots = await page.$$eval('[data-testid=lab-replicated] svg circle[stroke]', (c) => c.length);
+  ok('every run is drawn, one dot each', dots === 15, `${dots} dots for 3 societies × 5 runs`);
+  const rep2 = await runMany();
+  ok('a replicated design reproduces exactly', rep1 === rep2);
+  await click('Once');
+  await click('Single run');
+  await sleep(150);
+  ok('the single run is still there to return to', !!(await page.$('[data-testid=lab-results]')));
+  ok('the society being watched is still untouched', (await day()) === dayBefore && (await saved())?.length === fpBefore);
 
   console.log('\nSmaller screens');
   for (const [wd, ht, label] of [

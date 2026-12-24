@@ -106,7 +106,7 @@ export function GodMode() {
         {/* ---------------------------------------------------------------- */}
         <Panel boxed title="Time" aside={<span className="num">day {w.day}</span>}>
           <Transport jumps={[1, 7, 30, 100]} />
-          <p className="mt-3 text-xs text-mute">Run continuously, or jump ahead. A hundred days computes in well under a second; the society is saved automatically in this browser.</p>
+          <p className="mt-3 text-xs text-mute">Run continuously, or jump ahead. A hundred days takes a few seconds to compute; the society is saved automatically in this browser.</p>
         </Panel>
 
         <Panel boxed title="Economic conditions" aside={<span>now: {PHASE_LABEL[w.economy.phase]}</span>}>
@@ -461,7 +461,7 @@ export function GodMode() {
 
         <Panel boxed title="A new society">
           <p className="text-[13px] text-dim">
-            This world grew from the seed <span className="num rounded-sm bg-raise px-1.5 py-0.5 text-fg">{w.seed}</span>. The same seed always produces the same forty people and — if you never interfere — the same history.
+            This world grew from the seed <span className="num rounded-sm bg-raise px-1.5 py-0.5 text-fg">{w.seed}</span>. The same seed always produces the same hundred people and — if you never interfere — the same history.
           </p>
           <div className="mt-3 flex flex-wrap items-end gap-2">
             <div className="min-w-[12rem] flex-1">

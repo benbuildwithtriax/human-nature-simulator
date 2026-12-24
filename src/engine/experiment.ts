@@ -14,6 +14,7 @@ import { customEvent, decreePhase, grantMoney, remove, stimulus, summon, trigger
 import { gini, snapshot } from './metrics';
 import { cloneWorld } from './persistence';
 import { avgTrust } from './relationships';
+import { hashSeed } from './rng';
 import { stepDay } from './simulation';
 import type { EconomicPhase, Snapshot, World } from './types';
 
@@ -333,4 +334,96 @@ export function toCSV(x: ExperimentResult): string {
   const rows = [['arm', 'day', ...cols].join(',')];
   for (const a of x.arms) a.series.forEach((s, i) => rows.push([JSON.stringify(a.name), i, ...cols.map((c) => Number(s[c]).toFixed(c === 'gini' ? 4 : 2))].join(',')));
   return rows.join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Replication: the same comparison, many times over
+// ---------------------------------------------------------------------------
+
+/** One arm's outcomes across every replicate, and how it compares with the first arm. */
+export interface ReplicatedArm {
+  name: string;
+  interventions: Intervention[];
+  /** One summary per replicate, in replicate order. */
+  rows: ArmSummary[];
+}
+
+export interface Replication {
+  id: string;
+  label: string;
+  startDay: number;
+  days: number;
+  seed: string;
+  fromExisting: boolean;
+  /** How many times the whole comparison was run. */
+  n: number;
+  /** What distinguishes each replicate: a seed for a fresh society, or a fresh throw of the dice. */
+  replicas: string[];
+  arms: ReplicatedArm[];
+}
+
+/**
+ * The starting society for replicate `i`.
+ *
+ * From a seed: a different society each time, so the result does not depend on who happened to be
+ * born into one town. From an existing society: the same town, people and history every time, with
+ * only the dice re-thrown from the moment of branching — "the same town, different luck".
+ */
+export function replicaBase(base: World | null, seed: string, i: number): World {
+  if (!base) return createWorld(`${seed}/${i + 1}`);
+  const w = cloneWorld(base);
+  w.rngState = hashSeed(`${base.seed}/${base.day}/${base.rngState}/replica-${i + 1}`);
+  return w;
+}
+
+export const replicaLabel = (fromExisting: boolean, seed: string, i: number) => (fromExisting ? `throw ${i + 1}` : `${seed}/${i + 1}`);
+
+export interface Spread {
+  mean: number;
+  sd: number;
+  min: number;
+  max: number;
+}
+
+export function spread(values: number[]): Spread {
+  const n = values.length;
+  const mean = values.reduce((s, v) => s + v, 0) / Math.max(1, n);
+  const sd = n > 1 ? Math.sqrt(values.reduce((s, v) => s + (v - mean) ** 2, 0) / (n - 1)) : 0;
+  return { mean, sd, min: Math.min(...values), max: Math.max(...values) };
+}
+
+/**
+ * How one arm differs from the control, replicate by replicate. Each replicate's arms share a
+ * starting society, so the comparison is paired: what matters is the difference within a replicate,
+ * and how often it points the same way.
+ */
+export interface Contrast extends Spread {
+  /** Replicates in which this arm ended higher / lower than the control on this measure. */
+  higher: number;
+  lower: number;
+  n: number;
+  /**
+   * 'consistent' — the same direction in at least nine replicates in ten (and at least five run);
+   * 'leaning' — in at least three in four; 'mixed' — otherwise. A description of what was seen in
+   * these runs, not a claim about every possible society.
+   */
+  verdict: 'consistent' | 'leaning' | 'mixed' | 'none';
+}
+
+export function contrast(arm: number[], control: number[], tolerance = 1e-9): Contrast {
+  const diffs = arm.map((v, i) => v - control[i]);
+  const higher = diffs.filter((d) => d > tolerance).length;
+  const lower = diffs.filter((d) => d < -tolerance).length;
+  const n = diffs.length;
+  const top = Math.max(higher, lower) / Math.max(1, n);
+  const verdict = higher + lower === 0 ? 'none' : n >= 5 && top >= 0.9 ? 'consistent' : n >= 4 && top >= 0.75 ? 'leaning' : 'mixed';
+  return { ...spread(diffs), higher, lower, n, verdict };
+}
+
+/** Replication results as CSV: one row per replicate per arm. */
+export function replicationCSV(x: Replication): string {
+  const keys = METRICS.map((m) => m.key);
+  const lines = [['replicate', 'society', ...keys].join(',')];
+  x.arms.forEach((a) => a.rows.forEach((r, i) => lines.push([x.replicas[i], `"${a.name.replace(/"/g, '""')}"`, ...keys.map((k) => r[k])].join(','))));
+  return lines.join('\n');
 }

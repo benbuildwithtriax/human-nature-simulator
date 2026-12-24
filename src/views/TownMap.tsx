@@ -29,10 +29,9 @@ const PLACES: Record<string, Box> = {
 const COLS = 8;
 const PW = 82;
 const PH = 68;
-const firmBox = (slot: number, label: string, sub: string): Box => {
-  const s = slot % (COLS * 3);
-  return { x: 276 + (s % COLS) * (PW + 6), y: 306 + Math.floor(s / COLS) * (PH + 8), w: PW, h: PH, label, kind: 'firm', sub };
-};
+const BASE_H = 560;
+const BASE_ROWS = 3;
+const firmBox = (slot: number, label: string, sub: string): Box => ({ x: 276 + (slot % COLS) * (PW + 6), y: 306 + Math.floor(slot / COLS) * (PH + 8), w: PW, h: PH, label, kind: 'firm', sub });
 
 const STROKE = { home: 'var(--color-edge)', public: 'var(--color-edge)', civic: 'var(--color-gold-soft)', firm: 'var(--color-edge)' };
 
@@ -41,9 +40,13 @@ export function TownMap({ w }: { w: World }) {
   const selectedId = useSim((s) => s.selectedId);
   const [hover, setHover] = useState<Person | null>(null);
 
-  const { boxes, pos } = useMemo(() => {
-    const boxes: Record<string, Box> = { ...PLACES };
-    for (const b of aliveBusinesses(w)) boxes[b.id] = firmBox(b.slot, b.name, b.kind);
+  const { boxes, pos, H } = useMemo(() => {
+    const firms = aliveBusinesses(w);
+    // The Market Quarter grows a row at a time as the town founds more enterprises than it was drawn for.
+    const rows = Math.max(BASE_ROWS, Math.ceil((Math.max(-1, ...firms.map((b) => b.slot)) + 1) / COLS));
+    const extra = (rows - BASE_ROWS) * (PH + 8);
+    const boxes: Record<string, Box> = { ...PLACES, lowmarket: { ...PLACES.lowmarket, h: PLACES.lowmarket.h + extra }, market: { ...PLACES.market, h: PLACES.market.h + extra } };
+    for (const b of firms) boxes[b.id] = firmBox(b.slot, b.name, b.kind);
     const groups = new Map<string, Person[]>();
     for (const p of alivePeople(w)) {
       const loc = boxes[p.location] ? p.location : boxes[p.home] ? p.home : 'square';
@@ -55,8 +58,11 @@ export function TownMap({ w }: { w: World }) {
     for (const [loc, people] of groups) {
       const b = boxes[loc];
       const firm = b.kind === 'firm';
-      const pitch = firm ? 13 : 16;
       const top = firm ? 30 : loc === 'market' ? b.h - 22 : 34;
+      // A crowd closes up rather than spilling out of the place it is in.
+      let pitch = firm ? 13 : 16;
+      const fits = (q: number) => Math.max(1, Math.floor((b.w - 16) / q)) * (Math.floor(Math.max(0, b.h - top - 8) / q) + 1);
+      while (pitch > 7 && fits(pitch) < people.length) pitch--;
       const perRow = Math.max(1, Math.floor((b.w - 16) / pitch));
       people
         .sort((a, c) => (a.id < c.id ? -1 : 1))
@@ -64,7 +70,7 @@ export function TownMap({ w }: { w: World }) {
           pos.set(p.id, { x: b.x + 14 + (i % perRow) * pitch, y: b.y + top + Math.floor(i / perRow) * pitch });
         });
     }
-    return { boxes, pos };
+    return { boxes, pos, H: BASE_H + extra };
     // The world is mutated in place, so recompute each simulated day.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [w, w.day, w.nextId]);
@@ -79,7 +85,7 @@ export function TownMap({ w }: { w: World }) {
 
   return (
     <div className="relative">
-      <svg viewBox="0 0 1000 560" className="block h-auto w-full" role="img" aria-label={`Map of ${w.name} showing where each resident is today`}>
+      <svg viewBox={`0 0 1000 ${H}`} className="block h-auto w-full" role="img" aria-label={`Map of ${w.name} showing where each resident is today`}>
         <defs>
           <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
             <line x1="0" y1="0" x2="0" y2="6" stroke="var(--color-line)" strokeWidth="2" />
@@ -128,7 +134,7 @@ export function TownMap({ w }: { w: World }) {
         })}
       </svg>
       {hover && hp && (
-        <div className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full rounded border border-edge bg-raise px-2.5 py-1.5 whitespace-nowrap shadow-lg" style={{ left: `${(hp.x / 1000) * 100}%`, top: `calc(${(hp.y / 560) * 100}% - 10px)` }}>
+        <div className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full rounded border border-edge bg-raise px-2.5 py-1.5 whitespace-nowrap shadow-lg" style={{ left: `${(hp.x / 1000) * 100}%`, top: `calc(${(hp.y / H) * 100}% - 10px)` }}>
           <div className="text-[13px] font-medium">{hover.name}</div>
           <div className="text-[11px] text-dim">{hover.activity}</div>
         </div>

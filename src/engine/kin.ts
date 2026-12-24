@@ -10,7 +10,7 @@
  * Founding kinship is drawn from a random stream derived from the seed (like private drives), so it
  * does not disturb the society's main stream.
  */
-import { YEAR, clamp, cr, emit, mood, tr, type Sim } from './core';
+import { YEAR, clamp, cr, emit, mood, tr, type Sim, scaled } from './core';
 import { FIRST_F, FIRST_M, FIRST_N } from './data';
 import { assignHome, createPerson, hire, writeBio } from './generator';
 import { chooseLongGoal, chooseShortGoal } from './goals';
@@ -124,7 +124,7 @@ export function assignKin(w: World, S: Sim) {
   const elders = rng.shuffle(people.filter((p) => p.age >= 42));
   let families = 0;
   for (const parent of elders) {
-    if (families >= 5) break;
+    if (families >= scaled(5)) break;
     const kids = rng.shuffle(people.filter((c) => !taken.has(c.id) && c.id !== parent.id && parent.age - c.age >= 20 && parent.age - c.age <= 38)).slice(0, rng.chance(0.4) ? 2 : 1);
     if (!kids.length || taken.has(parent.id)) continue;
     taken.add(parent.id);
@@ -141,7 +141,7 @@ export function assignKin(w: World, S: Sim) {
   // Brothers and sisters.
   let pairs = 0;
   for (const a of rng.shuffle(people.filter((p) => !taken.has(p.id)))) {
-    if (pairs >= 4) break;
+    if (pairs >= scaled(4)) break;
     if (taken.has(a.id)) continue;
     const b = rng.shuffle(people.filter((x) => !taken.has(x.id) && x.id !== a.id && Math.abs(x.age - a.age) <= 9))[0];
     if (!b) continue;
@@ -180,7 +180,7 @@ const childWord = (m: Minor) => WORDS.child[m.gender];
 function births(S: Sim) {
   const { w, rng } = S;
   // A town can only feed so many.
-  if (S.alive.length + w.minors.length >= 58) return;
+  if (S.alive.length + w.minors.length >= scaled(58)) return;
   for (const p of S.alive) {
     if (!p.married || !p.partnerId || p.id > p.partnerId) continue;
     const q = w.people[p.partnerId];

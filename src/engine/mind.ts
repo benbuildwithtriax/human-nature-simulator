@@ -227,6 +227,9 @@ export function survey(S: Sim, p: Person): Choice[] {
       const g = (GRIEVING.all[type] ?? 0) + (GRIEVING[grief.style][type] ?? 0);
       // Leaning on friends means friends, not strangers.
       if (g && !(grief.style === 'seek' && type === 'socialise' && stranger)) ts.push(f(grief.hope > 25 ? `worry over ${gone.first}` : `grief for ${gone.first}`, 'grief', g * load));
+      // Nobody new is courted while the loss is raw; the reluctance thins over forty days.
+      const since = w.day - grief.day;
+      if (!p.partnerId && since < 40 && (type === 'court' || type === 'propose' || type === 'affair')) ts.push(f('too soon after the loss', 'grief', -1.6 * load * (1 - since / 40)));
     }
     let s = 0;
     for (const x of ts) s += x.v;

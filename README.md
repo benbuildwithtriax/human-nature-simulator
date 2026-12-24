@@ -1,6 +1,6 @@
 # The Human Nature Simulator
 
-An artificial society of forty simulated individuals — some of them kin. Each has a personality, ambitions, money worries, memories and opinions about the others. They marry, quarrel, have children, lose work, grieve and die, and their children grow up to take their place. You watch what they make of one another — and, through **God Mode**, interfere.
+An artificial society of a hundred simulated individuals — some of them kin. Each has a personality, ambitions, money worries, memories and opinions about the others. They marry, quarrel, have children, lose work, grieve and die, and their children grow up to take their place. You watch what they make of one another — and, through **God Mode**, interfere.
 
 It is free and will stay free: no accounts, no paid services, nothing to unlock.
 
@@ -31,7 +31,7 @@ Keyboard: `Space` run/pause · `→` one day · `1`–`8` switch section · `?` 
 | V | **Observatory** | Indicators over time, leaderboards, wealth distribution, live activity |
 | VI | **Event Archive** | Searchable history; every event shows what it followed from and what it led to |
 | VII | **God Mode** | Time, economic decrees, crises, opportunities, per-person interventions, custom events — and an account of what each act changed |
-| VIII | **Laboratory** | Copies of one society run side by side with different interventions, and compared |
+| VIII | **Laboratory** | Copies of one society run side by side with different interventions, and compared — once, or repeated 5–20 times to see whether a difference holds or was luck |
 
 A dossier's **Mind** tab shows what a person remembers, what they are grieving and which private motives their behaviour has revealed; any decision under **Life** can be opened to see how it was scored. The **Profile** tab shows their family, the threads they are part of and how they are doing at work; under **Relationships**, any tie opens to the pair's own history. See [docs/EVOLUTION.md](docs/EVOLUTION.md) and [docs/TRANSFORMATION.md](docs/TRANSFORMATION.md) for the full account of these systems and how they were verified.
 
@@ -56,7 +56,7 @@ One call to `stepDay(world)` advances the society by a day:
 Principles the engine enforces (and `npm run soak` checks):
 
 - **Money is conserved.** Crowns only enter or leave through God Mode or migration; everything else is a transfer.
-- **Seeded and reproducible.** The same seed yields the same forty people and, absent interventions, the same history. The RNG state is part of the save.
+- **Seeded and reproducible.** The same seed yields the same hundred people and, absent interventions, the same history. The RNG state is part of the save.
 - **Actions have consequences.** Broken promises lower everyone's trust in the defaulter; betrayals ripple to the victim's friends; undiscovered misdeeds accumulate as scandal risk.
 - **Causes are recorded, not inferred.** When one event follows from another the engine writes the link down at that moment, and a cause never comes after its effect.
 - **Stories are readings, not scripts.** A thread is opened, advanced and closed only by events that occurred.
@@ -86,8 +86,9 @@ src/
     god.ts             every God Mode intervention
     metrics.ts         snapshots and leaderboards
     simulation.ts      the day loop (orchestration)
-    persistence.ts     localStorage
+    persistence.ts     serialising, migration
   store/useSim.ts    Zustand store: clock, navigation, autosave
+  store/storage.ts   the save, kept in IndexedDB (a 100-person town outgrows localStorage)
   ui/                Shared components (charts, dossier, feed, primitives)
   views/             The eight sections
 scripts/soak.ts      Headless invariant + balance test

@@ -1,11 +1,11 @@
 import { create } from 'zustand';
 import { createWorld } from '../engine/generator';
-import { clearWorld, loadWorld, saveWorld } from '../engine/persistence';
 import { randomSeedWord } from '../engine/rng';
 import { stepDay } from '../engine/simulation';
-import type { ExperimentResult } from '../engine/experiment';
+import type { ExperimentResult, Replication } from '../engine/experiment';
 import { census, counterfactual, difference, shadowOf, type Counterfactual, type Difference } from '../engine/impact';
 import type { World } from '../engine/types';
+import { eraseSaved, readSaved, writeSaved } from './storage';
 
 export type ViewKey = 'society' | 'stories' | 'individuals' | 'relationships' | 'observatory' | 'archive' | 'god' | 'lab' | 'guide';
 export const VIEWS: { key: ViewKey; numeral: string; title: string; short: string; blurb: string }[] = [
@@ -91,6 +91,9 @@ interface SimStore {
   /** Run the untouched copy of the society forward to today and compare it with the real one. */
   askOtherwise: (id: number) => void;
   addExperiment: (x: ExperimentResult) => void;
+  /** The latest replicated comparisons, newest first. */
+  replications: Replication[];
+  addReplication: (x: Replication) => void;
   step: (days?: number) => void;
   setRunning: (on: boolean) => void;
   setSpeed: (i: number) => void;
@@ -108,7 +111,8 @@ const initialTheme: Theme = stored(THEME_KEY) === 'paper' ? 'paper' : 'night';
 applyTheme(initialTheme);
 
 export const useSim = create<SimStore>((set, get) => ({
-  world: loadWorld() ?? createWorld(randomSeedWord()),
+  // A fresh society; `boot` replaces it with the saved one, if there is one, before anything is shown.
+  world: createWorld(randomSeedWord()),
   tick: 0,
   running: false,
   speed: 1,
@@ -138,6 +142,10 @@ export const useSim = create<SimStore>((set, get) => ({
   },
   addExperiment(x) {
     set((s) => ({ experiments: [x, ...s.experiments].slice(0, 6) }));
+  },
+  replications: [],
+  addReplication(x) {
+    set((s) => ({ replications: [x, ...s.replications].slice(0, 4) }));
   },
 
   step(days = 1) {
@@ -175,16 +183,23 @@ export const useSim = create<SimStore>((set, get) => ({
     get().save();
   },
   reset(seed) {
-    clearWorld();
+    void eraseSaved();
     const world = createWorld(seed?.trim() || randomSeedWord());
     set((s) => ({ world, tick: s.tick + 1, running: false, selectedId: null, subjectId: null, acts: [] }));
     get().save();
   },
   save() {
     lastSave = Date.now();
-    if (saveWorld(get().world)) set({ savedAt: lastSave });
+    const at = lastSave;
+    writeSaved(get().world, (ok) => ok && set({ savedAt: at }));
   },
 }));
+
+/** Load the saved society, if any. Called once, before the interface is drawn. */
+export async function boot() {
+  const saved = await readSaved();
+  if (saved) useSim.setState((s) => ({ world: saved, tick: s.tick + 1 }));
+}
 
 /** Subscribe a component to the world: re-renders every simulated day. */
 export function useWorld(): World {

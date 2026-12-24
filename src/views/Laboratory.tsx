@@ -6,6 +6,8 @@ import {
   advanceArm,
   divergedOn,
   finishArm,
+  replicaBase,
+  replicaLabel,
   startArm,
   toCSV,
   type Arm,
@@ -14,6 +16,7 @@ import {
   type ExperimentResult,
   type Intervention,
   type InterventionKind,
+  type Replication,
 } from '../engine/experiment';
 import { createWorld } from '../engine/generator';
 import { REMOVAL_INFO, type RemovalMode } from '../engine/god';
@@ -22,10 +25,11 @@ import type { EconomicPhase } from '../engine/types';
 import { useSim, useWorld } from '../store/useSim';
 import { LineChart } from '../ui/charts';
 import { Btn, Chip, Empty, PageHeader, Panel } from '../ui/primitives';
+import { ARM_COLOR, Replicated } from './Replicated';
 
-/** Arm identity: a fixed colour order, never reassigned. */
-const ARM_COLOR = ['var(--color-s-blue)', 'var(--color-s-amber)', 'var(--color-s-aqua)', 'var(--color-s-magenta)'];
 const DURATIONS = [30, 90, 180, 365];
+const REPLICATES = [1, 5, 10, 20];
+const clock = (ms: number) => (ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);
 const PHASES: EconomicPhase[] = ['boom', 'recession', 'inflation', 'jobcrisis', 'collapse', 'recovery', 'stable'];
 const REMOVALS: RemovalMode[] = ['death', 'disappearance', 'erase'];
 const CONFIG_KEY = 'human-nature-simulator.lab';
@@ -36,6 +40,7 @@ interface Config {
   seed: string;
   days: number;
   arms: Arm[];
+  reps?: number;
 }
 
 const PRESETS: { label: string; days: number; arms: Arm[] }[] = [
@@ -328,12 +333,15 @@ const loadConfigs = (): Config[] => {
 export function Laboratory() {
   const w = useWorld();
   const experiments = useSim((s) => s.experiments);
+  const replications = useSim((s) => s.replications);
+  const [reps, setReps] = useState(1);
+  const [left, setLeft] = useState<number | null>(null);
   const [from, setFrom] = useState<'current' | 'fresh'>('current');
   const [seed, setSeed] = useState(() => randomSeedWord());
   const [days, setDays] = useState(180);
   const [arms, setArms] = useState<Arm[]>(() => structuredClone(PRESETS[0].arms));
   const [progress, setProgress] = useState<number | null>(null);
-  const [shown, setShown] = useState(0);
+  const [shown, setShown] = useState<{ kind: 'x' | 'r'; i: number }>({ kind: 'x', i: 0 });
   const [configs, setConfigs] = useState<Config[]>(loadConfigs);
   const cancel = useRef(false);
   useEffect(
@@ -343,10 +351,73 @@ export function Laboratory() {
     [],
   );
 
+  /** The same comparison run `reps` times over, each from its own starting point; only the end-of-run figures are kept. */
+  const runReplicated = () => {
+    const fromExisting = from === 'current';
+    const word = seed.trim() || 'experiment';
+    const plan = arms.map((a) => ({ name: a.name.trim() || 'Unnamed', interventions: a.interventions.filter((iv) => iv.day < days) }));
+    const rows: ArmSummary[][] = plan.map(() => []);
+    const total = reps * plan.length * days;
+    const began = performance.now();
+    let rep = 0;
+    let k = 0;
+    let runs: ArmRun[] = [];
+    let lived = 0;
+    setProgress(0);
+    setLeft(null);
+    const tick = () => {
+      if (cancel.current) {
+        setLeft(null);
+        return setProgress(null);
+      }
+      const t0 = performance.now();
+      while (rep < reps && performance.now() - t0 < 28) {
+        if (!runs.length) {
+          // One starting point per replicate, shared by every society in it, so they differ only by the intervention.
+          const base = replicaBase(fromExisting ? w : null, word, rep);
+          runs = plan.map((a) => startArm(base, a));
+          k = 0;
+        }
+        const step = Math.min(4, days - runs[k].done);
+        advanceArm(runs[k], step);
+        lived += step;
+        if (runs[k].done >= days) k++;
+        if (k >= runs.length) {
+          runs.forEach((r, i) => rows[i].push(finishArm(r).summary));
+          runs = [];
+          rep++;
+        }
+      }
+      if (rep < reps) {
+        setProgress(lived / total);
+        if (lived > 40) setLeft(((performance.now() - began) / lived) * (total - lived));
+        setTimeout(tick, 0);
+        return;
+      }
+      const result: Replication = {
+        id: `r${Date.now().toString(36)}`,
+        label: plan.map((a) => a.name).join(' · '),
+        startDay: fromExisting ? w.day : 0,
+        days,
+        seed: fromExisting ? w.seed : word,
+        fromExisting,
+        n: reps,
+        replicas: Array.from({ length: reps }, (_, i) => replicaLabel(fromExisting, word, i)),
+        arms: plan.map((a, i) => ({ name: a.name, interventions: a.interventions, rows: rows[i] })),
+      };
+      useSim.getState().addReplication(result);
+      setShown({ kind: 'r', i: 0 });
+      setLeft(null);
+      setProgress(null);
+    };
+    setTimeout(tick, 0);
+  };
+
   const run = () => {
     if (progress !== null) return;
     useSim.getState().setRunning(false);
     cancel.current = false;
+    if (reps > 1) return runReplicated();
     // Each society is its own deep copy: nothing done here reaches the town being watched.
     const base = from === 'current' ? w : createWorld(seed.trim() || 'experiment');
     const plan = arms.map((a) => ({ name: a.name.trim() || 'Unnamed', interventions: a.interventions.filter((iv) => iv.day < days) }));
@@ -370,14 +441,14 @@ export function Laboratory() {
       }
       const result: ExperimentResult = { id: `x${Date.now().toString(36)}`, label: plan.map((a) => a.name).join(' · '), startDay, days, seed: base.seed, fromExisting: from === 'current', arms: runs.map(finishArm) };
       useSim.getState().addExperiment(result);
-      setShown(0);
+      setShown({ kind: 'x', i: 0 });
       setProgress(null);
     };
     setTimeout(tick, 0);
   };
 
   const saveConfig = () => {
-    const c: Config = { name: arms.map((a) => a.name).join(' · '), from, seed, days, arms };
+    const c: Config = { name: arms.map((a) => a.name).join(' · '), from, seed, days, arms, reps };
     const next = [c, ...configs.filter((x) => x.name !== c.name)].slice(0, 8);
     setConfigs(next);
     try {
@@ -386,19 +457,22 @@ export function Laboratory() {
       /* storage unavailable: the design simply is not kept */
     }
   };
-  const apply = (c: { days: number; arms: Arm[]; from?: 'current' | 'fresh'; seed?: string }) => {
+  const apply = (c: { days: number; arms: Arm[]; from?: 'current' | 'fresh'; seed?: string; reps?: number }) => {
+    if (c.reps) setReps(c.reps);
     setArms(structuredClone(c.arms));
     setDays(c.days);
     if (c.from) setFrom(c.from);
     if (c.seed) setSeed(c.seed);
   };
-  const x = experiments[shown];
+  const x = shown.kind === 'x' ? experiments[shown.i] : undefined;
+  const rx = shown.kind === 'r' ? replications[shown.i] : undefined;
+  const load = reps * arms.length * days;
   const busy = progress !== null;
 
   return (
     <div>
       <PageHeader numeral="VII" title="Laboratory">
-        Run the same society forward several times, changing one thing each time, and compare what follows. Each run is a separate copy; the town you are watching is never touched.
+        Run the same society forward several times, changing one thing each time, and compare what follows — once, or many times over to see whether the difference holds. Each run is a separate copy; the town you are watching is never touched.
       </PageHeader>
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
@@ -437,6 +511,22 @@ export function Laboratory() {
               ))}
             </div>
 
+            <div className="label mt-4 mb-1.5">Repeat</div>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="How many times to run the comparison" data-testid="lab-reps">
+              {REPLICATES.map((n) => (
+                <Chip key={n} active={reps === n} onClick={() => setReps(n)}>
+                  {n === 1 ? 'Once' : `${n} times`}
+                </Chip>
+              ))}
+            </div>
+            <p className="mt-1.5 text-[11px] leading-snug text-mute">
+              {reps === 1
+                ? 'One run shows what happened, day by day. It cannot show how much was luck.'
+                : from === 'current'
+                  ? `The same town from today, lived ${reps} times with the dice thrown afresh each time — the same people and history, different luck. ${load.toLocaleString('en-GB')} simulated days.`
+                  : `${reps} different societies, seeded ${(seed.trim() || 'experiment')}/1 to /${reps}, each compared with itself. ${load.toLocaleString('en-GB')} simulated days.`}
+            </p>
+
             <div className="label mt-4 mb-1.5">Societies to compare</div>
             <div className="space-y-2">
               {arms.map((a, i) => (
@@ -451,7 +541,7 @@ export function Laboratory() {
 
             <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
               <Btn tone="gold" onClick={run} disabled={busy}>
-                {busy ? `Running… ${Math.round((progress ?? 0) * 100)}%` : 'Run the experiment'}
+                {busy ? `Running… ${Math.round((progress ?? 0) * 100)}%${left !== null ? ` · about ${clock(left)} left` : ''}` : 'Run the experiment'}
               </Btn>
               {busy ? (
                 <Btn tone="ghost" onClick={() => (cancel.current = true)}>
@@ -497,21 +587,28 @@ export function Laboratory() {
         </div>
 
         <div className="min-w-0">
-          {experiments.length > 1 && (
+          {experiments.length + replications.length > 1 && (
             <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Experiments run this session">
+              {replications.map((e, i) => (
+                <Chip key={e.id} active={shown.kind === 'r' && i === shown.i} onClick={() => setShown({ kind: 'r', i })} title={e.label}>
+                  {e.n} runs · {e.days} d{i ? ` · earlier ${i}` : ''}
+                </Chip>
+              ))}
               {experiments.map((e, i) => (
-                <Chip key={e.id} active={i === shown} onClick={() => setShown(i)} title={e.label}>
-                  {i === 0 ? 'Latest' : `Earlier ${i}`} · {e.days} d
+                <Chip key={e.id} active={shown.kind === 'x' && i === shown.i} onClick={() => setShown({ kind: 'x', i })} title={e.label}>
+                  Single run · {e.days} d{i ? ` · earlier ${i}` : ''}
                 </Chip>
               ))}
             </div>
           )}
-          {x ? (
+          {rx ? (
+            <Replicated key={rx.id} x={rx} />
+          ) : x ? (
             <Results key={x.id} x={x} />
           ) : (
             <Panel>
               <Empty>
-                No experiment has been run yet. Choose a starting point, decide what differs between the societies, and run it. Identical designs always give identical results; differences between societies begin on the day of the first intervention.
+                No experiment has been run yet. Choose a starting point, decide what differs between the societies, and run it. Identical designs always give identical results; differences between societies begin on the day of the first intervention. Repeat a design several times to see whether a difference holds or was luck.
               </Empty>
             </Panel>
           )}

@@ -130,24 +130,37 @@ function trimTimelines(S: Sim) {
 
 /** How long after someone has gone a passing acquaintance with them stays on the books. */
 export const ACQUAINTANCE_LAPSE = 360;
+/** How long two living people can go without meeting before a nodding acquaintance is forgotten. */
+export const NODDING_LAPSE = 150;
 
 /**
- * The town does not keep a file on everyone a dead man once nodded to. Once a month, ties to people
- * three years gone lapse if they never amounted to anything: no kinship, no bond, no betrayal, no
- * history worth a line. Everything that mattered — friendships, feuds, marriages, family — is kept
- * for good, as are the memories and griefs people carry, which do not depend on these records.
+ * Nobody in a town of a hundred keeps up with everyone. Once a month, ties that never amounted to
+ * anything lapse: between the living, a nodding acquaintance that has gone a season and more
+ * without a meeting; with the departed, anything slight once they are three years gone.
+ *
+ * What is kept for good: kinship, courtships and marriages, mentorships, business partners, anyone
+ * betrayed or with a line of history between them, and any tie with real warmth or ill will in it.
+ * Memories and griefs are held by people, not by these records, and are untouched. Two who meet
+ * again after a tie has lapsed simply begin as strangers do.
  */
 function lapseOldAcquaintances(S: Sim) {
   const { w } = S;
   if (w.day % 30 !== 7) return;
   for (const k in w.rels) {
     const r = w.rels[k];
+    if (r.kin || r.bond !== 'none' || r.betrayals || r.mentorId || r.businessId || r.log?.length || r.affair) continue;
     const a = w.people[r.a];
     const b = w.people[r.b];
     const gone = !a.alive ? a : !b.alive ? b : null;
-    if (!gone || gone.departedDay === undefined || w.day - gone.departedDay < ACQUAINTANCE_LAPSE) continue;
-    if (r.kin || r.bond !== 'none' || r.betrayals || r.mentorId || r.log?.length) continue;
-    if (Math.abs(r.affinity) >= 25 || r.romance >= 20) continue;
+    if (gone) {
+      if (gone.departedDay === undefined || w.day - gone.departedDay < ACQUAINTANCE_LAPSE) continue;
+      if (Math.abs(r.affinity) >= 25 || r.romance >= 20) continue;
+    } else {
+      if (r.kind !== 'acquaintance' || w.day - r.lastDay < NODDING_LAPSE) continue;
+      if (Math.abs(r.affinity) >= 12 || r.romance >= 8 || r.interactions > 10 || r.conflicts > 1) continue;
+      // Those who work under the same roof go on knowing each other.
+      if (a.job && b.job && a.job.employer === b.job.employer) continue;
+    }
     delete w.rels[k];
   }
 }

@@ -84,4 +84,26 @@ About 10 ms per simulated day at day 2,000 (it was ~6 before; the new phases acc
 - Children are not agents until eighteen; there is no schooling or childhood history.
 - Story threads are assembled by rule from event kinds; an unusual chain of events may be filed under a neighbouring thread.
 - Very long towns rely on the trimmed-save fallback described above.
-- The Laboratory still runs one replicate per arm in the interface; `replicate` exists in the engine for multi-seed runs.
+- A replicated Laboratory design keeps only each run's end-of-run figures, not its day-by-day series or events; run it once to read a single history closely.
+
+## 7. Afterwards: a hundred people, and replication
+
+**A hundred founders.** Each society now begins with 100 people (it was 40). The size lives in one place — `FOUNDERS` in `src/engine/core.ts` — and everything tuned for the smaller town is restated through `scaled()`: enterprises, public posts, founding couples, families and sibling pairs, seeded friendships and rivalries, treasury and bank reserves, the arrival ceiling, the cap on births, the rate of opportunities. The name pools were enlarged so first names and surnames stay unique. A town starts with about 23 enterprises, 10 people without work, half its people with kin, and settles a little above 100 residents.
+
+**What it cost, and what was done about it.**
+
+- *Time.* A simulated day takes about 20 ms early on and 30–40 ms after a thousand days (it was ~10 ms), most of it in people weighing whom to approach. A hundred days is a few seconds, not one. The interface copy says so.
+- *Acquaintances.* A hundred people can know thousands of pairs. Once a month, nodding acquaintances that have lain idle for 150 days with nothing to remember them by — no kinship, bond, betrayal, shared employer, mentoring or history — lapse. Nothing that carries a story is ever dropped.
+- *The save.* A 100-person town's save passes localStorage's limit within a few hundred days, so the save moved to IndexedDB (`src/store/storage.ts`): no size ceiling in practice, still entirely in the browser, still free. An existing localStorage save is read once and carried over; if IndexedDB is unavailable the old path is used.
+- *The map.* The Market Quarter grows a row whenever the town has more enterprises than it was drawn for, and a crowd in one place closes up rather than spilling out of it.
+
+**Replication in the Laboratory.** A new *Repeat* control runs the whole comparison 5, 10 or 20 times.
+
+- From a seed, replicate *i* is the society seeded `seed/i` — different people each time. From the town being watched, every replicate is the same town on the same day with only the dice re-thrown (`replicaBase`), so the question is "would this have happened anyway?".
+- Within a replicate every society starts from the same copy, so differences are paired: the table shows each society's mean ± s.d., the mean within-run difference from the first society, and in how many runs it pointed the same way.
+- The wording is deliberately modest. *Consistent* needs the same direction in at least nine runs in ten and at least five runs; *leaning* three in four; otherwise *mixed*. No p-values are shown: the runs describe themselves, and the panel says they are not a proof about every possible society.
+- Every run is drawn as a dot on a shared axis, one lane per society; hovering a dot picks out the same run in the other lanes. Results export as JSON, and as CSV with one row per run per society.
+- The comparison colours were re-ordered to blue, orange, aqua, amber after checking them for colour-blind separation on both themes; the previous fourth colour could not be told from the third under deuteranopia.
+
+Checks added: behaviour section 16 (a replicated design reproduces exactly; seed replicates are different societies; town replicates start identical, diverge, and leave the town untouched; a collapse lowers economic health in every replicate; no verdict is claimed from too few or evenly split runs) and six browser checks on the replicated view.
+

@@ -5,7 +5,7 @@ import { Btn } from './primitives';
 const KEY = 'human-nature-simulator.welcomed';
 
 const STEPS: [string, string][] = [
-  ['Press Space, and watch.', 'Forty people — some of them kin — begin living: working, befriending, courting, cheating, forgiving, raising children. Nothing is scripted. Speed it up from the top bar.'],
+  ['Press Space, and watch.', 'A hundred people — some of them kin — begin living: working, befriending, courting, cheating, forgiving, raising children. Nothing is scripted. Speed it up from the top bar.'],
   ['Open anyone.', 'Click a name anywhere. The Mind tab shows what they remember, what they are grieving, and the private motives their behaviour has given away so far.'],
   ['Ask why.', 'Under “Life”, open any decision to see what was weighed, what tipped it, and what came of it — taken from the calculation itself.'],
   ['Follow a story.', 'Stories gathers what is unfolding — a feud, a marriage under strain, a rise, a fall — and every event says what it followed from.'],

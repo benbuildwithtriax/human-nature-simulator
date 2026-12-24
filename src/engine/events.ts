@@ -1,5 +1,5 @@
 /** The event engine: economic cycles, scandals, festivals, crises, fortune and the passage of people. */
-import { SEASON, SEASONS, YEAR, aliveBusinesses, clamp, cr, emit, leaveJob, mood, ownsBusiness, recentEvent, tr, type Sim } from './core';
+import { SEASON, SEASONS, YEAR, aliveBusinesses, clamp, cr, emit, leaveJob, mood, ownsBusiness, recentEvent, tr, type Sim, TOWN_SCALE, scaled } from './core';
 import { ownerGone } from './economy';
 import { assignHome, createPerson, hire, type PersonSpec } from './generator';
 import { chooseLongGoal, chooseShortGoal } from './goals';
@@ -123,7 +123,7 @@ export function addOpportunity(S: Sim, kindIn: Opportunity['kind'], divine = fal
 export function refreshOpportunities(S: Sim) {
   const { w, rng } = S;
   w.opportunities = w.opportunities.filter((o) => o.expiresDay > w.day);
-  if (w.opportunities.length < 2 && rng.chance(0.2)) {
+  if (w.opportunities.length < scaled(2) && rng.chance(Math.min(0.9, 0.2 * TOWN_SCALE))) {
     const kind = rng.weighted(['contract', 'grant', 'post'] as const, [6, 2.2, w.economy.austerity ? 0 : 1.6]);
     addOpportunity(S, kind);
   }
@@ -584,7 +584,8 @@ function population(S: Sim) {
     }
   }
   const n = S.alive.length;
-  if (n < 48 && rng.chance(n < 34 ? 0.03 : 0.007)) arrive(S);
+  // A larger town draws more newcomers, and loses its attraction as it fills.
+  if (n < scaled(48) && rng.chance((n < scaled(34) ? 0.03 : 0.007) * TOWN_SCALE)) arrive(S);
 }
 
 /** Step 10 of the day. */

@@ -80,7 +80,7 @@ export function Guide() {
           <div className="label mb-1 !text-gold-soft">Guide</div>
           <h1 className="font-display text-4xl leading-none font-medium tracking-tight">How the simulator works</h1>
           <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-dim">
-            A self-running town of forty simulated people that lives entirely in your browser. Press Run, days tick by, and you watch, investigate and interfere.
+            A self-running town of a hundred simulated people that lives entirely in your browser. Press Run, days tick by, and you watch, investigate and interfere.
           </p>
         </header>
 
@@ -88,7 +88,7 @@ export function Guide() {
           <Terms
             items={[
               ['No server', 'Everything runs in your browser. There are no accounts and no AI services; behaviour comes from a rule-based engine.'],
-              ['Seeds', 'Each world grows from a seed word. The same seed always produces the same forty people and, if you never interfere, the same history.'],
+              ['Seeds', 'Each world grows from a seed word. The same seed always produces the same hundred people and, if you never interfere, the same history.'],
               ['Saving', 'The society saves automatically in the browser you are using. Refreshing continues where you left off; a different device or browser starts its own world.'],
               [
                 'Money',
@@ -339,8 +339,17 @@ export function Guide() {
               ['Results', 'A table of outcomes with the difference from the first society, a chart of any measure over time, what happened in each, and the day on which each first departed from the control.'],
               ['Reproducible', 'The same design always gives the same result, to the last coin. Each society’s fingerprint is shown so you can check.'],
               ['Independent', 'Every copy is separate. Nothing an experiment does can reach another copy, or your town.'],
-              ['A caution', 'One run mixes the effect of your intervention with the chain of chance it sets off. Before believing a difference, try the same design on a few other seeds.'],
-              ['Export', 'Save the results as JSON, or the day-by-day series as CSV.'],
+              ['A caution', 'One run mixes the effect of your intervention with the chain of chance it sets off. Before believing a difference, repeat the design.'],
+              [
+                'Repeat',
+                'Run the whole comparison 5, 10 or 20 times. From a seed, each repeat is a different society; from your town, each is the same town on the same day with the dice thrown afresh. You get each society’s mean and spread, the average difference from the first society, and in how many runs it pointed the same way.',
+              ],
+              [
+                'Consistent, leaning, mixed',
+                'Consistent: the same direction in at least nine runs in ten (and at least five runs). Leaning: at least three in four. Mixed: chance decided as often as the intervention. These describe the runs you made — not a proof about every possible society.',
+              ],
+              ['How long', 'A repeated design lives many simulated days — 10 repeats of three societies for 180 days is 5,400. The button shows the time left, and you can cancel.'],
+              ['Export', 'Save the results as JSON, and the day-by-day series — or every repeated run — as CSV.'],
             ]}
           />
         </Chapter>
