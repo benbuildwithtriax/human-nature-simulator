@@ -7,6 +7,7 @@ import type { EconomicPhase, MoodKey } from '../engine/types';
 import { useSim, useWorld } from '../store/useSim';
 import { EventRow } from '../ui/Feed';
 import { Transport } from '../ui/Transport';
+import { Aftermath } from './Aftermath';
 import { Btn, Chip, Empty, PageHeader, Panel, Sigil, crowns } from '../ui/primitives';
 
 const PHASES: { key: EconomicPhase; note: string }[] = [
@@ -78,6 +79,8 @@ export function GodMode() {
   const blank = { title: '', text: '', everyone: true, ids: [] as string[], happiness: 0, stress: 0, wealth: 0, reputation: 0, trust: 0 };
   const [ce, setCe] = useState(blank);
   const [flash, setFlash] = useState('');
+  // Crises take two presses: the first arms, the second fires.
+  const [armed, setArmed] = useState<Trigger | null>(null);
   const done = (msg: string) => {
     setFlash(msg);
     setTimeout(() => setFlash((f) => (f === msg ? '' : f)), 2600);
@@ -97,14 +100,16 @@ export function GodMode() {
         {flash || ' '}
       </div>
 
+      <Aftermath />
+
       <div className="grid gap-5 xl:grid-cols-2">
         {/* ---------------------------------------------------------------- */}
-        <Panel title="Time" aside={<span className="num">day {w.day}</span>}>
+        <Panel boxed title="Time" aside={<span className="num">day {w.day}</span>}>
           <Transport jumps={[1, 7, 30, 100]} />
           <p className="mt-3 text-xs text-mute">Run continuously, or jump ahead. A hundred days computes in well under a second; the society is saved automatically in this browser.</p>
         </Panel>
 
-        <Panel title="Economic conditions" aside={<span>now: {PHASE_LABEL[w.economy.phase]}</span>}>
+        <Panel boxed title="Economic conditions" aside={<span>now: {PHASE_LABEL[w.economy.phase]}</span>}>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {PHASES.map((p) => (
               <button
@@ -136,7 +141,7 @@ export function GodMode() {
         </Panel>
 
         {/* ---------------------------------------------------------------- */}
-        <Panel title="Events, opportunities and crises" className="xl:col-span-2">
+        <Panel boxed title="Events, opportunities and crises" className="xl:col-span-2">
           <div className="grid gap-x-6 gap-y-4 md:grid-cols-3">
             {['Major events', 'Opportunities', 'Crises'].map((g) => (
               <div key={g}>
@@ -147,13 +152,20 @@ export function GodMode() {
                       key={a.key}
                       type="button"
                       onClick={() => {
-                        intervene((x) => trigger(x, a.key, a.key === 'scandal' ? (subject?.id ?? undefined) : undefined));
+                        if (a.danger && armed !== a.key) {
+                          setArmed(a.key);
+                          setTimeout(() => setArmed((k) => (k === a.key ? null : k)), 5000);
+                          return;
+                        }
+                        setArmed(null);
+                        intervene((x) => trigger(x, a.key, a.key === 'scandal' ? (subject?.id ?? undefined) : undefined), `${a.label}${a.key === 'scandal' && subject ? `: ${subject.name}` : ''}`);
                         done(`${a.label}${a.key === 'scandal' && subject ? `: ${subject.name}` : ''}`);
                       }}
-                      className={`flex w-full items-baseline justify-between gap-3 rounded-[3px] border px-3 py-2 text-left transition-colors ${a.danger ? 'border-[#4a2a2a] bg-[#211616] hover:bg-[#2c1b1b]' : 'border-line bg-raise hover:border-edge'}`}
+                      data-armed={armed === a.key || undefined}
+                      className={`flex w-full items-baseline justify-between gap-3 rounded-[3px] border px-3 py-2 text-left transition-colors ${a.danger ? 'border-danger-line bg-danger hover:brightness-110' : 'border-line bg-raise hover:border-edge'}`}
                     >
-                      <span className={`text-[13px] font-medium ${a.danger ? 'text-[#f0a3a3]' : ''}`}>{a.label}</span>
-                      <span className="text-right text-[11px] leading-tight text-mute">{a.note}</span>
+                      <span className={`text-[13px] font-medium ${a.danger ? 'text-warn' : ''}`}>{armed === a.key ? `Press again to confirm` : a.label}</span>
+                      <span className="text-right text-[11px] leading-tight text-mute">{armed === a.key ? `${a.label}: this cannot be undone.` : a.note}</span>
                     </button>
                   ))}
                 </div>
@@ -163,7 +175,7 @@ export function GodMode() {
         </Panel>
 
         {/* ---------------------------------------------------------------- */}
-        <Panel title="An individual">
+        <Panel boxed title="An individual">
           <Field label="Subject">
             <select className="field" value={subject?.id ?? ''} onChange={(e) => setSubject(e.target.value)}>
               <option value="">Choose someone…</option>
@@ -310,7 +322,7 @@ export function GodMode() {
         </Panel>
 
         {/* ---------------------------------------------------------------- */}
-        <Panel title="Introduce a new character">
+        <Panel boxed title="Introduce a new character">
           <div className="grid grid-cols-2 gap-3">
             <Field label="Name" hint="blank = generated">
               <input className="field" value={nc.name} maxLength={40} placeholder="e.g. Ada Lovell" onChange={(e) => setNc({ ...nc, name: e.target.value })} />
@@ -374,7 +386,7 @@ export function GodMode() {
         </Panel>
 
         {/* ---------------------------------------------------------------- */}
-        <Panel title="Custom event creator" className="xl:col-span-2">
+        <Panel boxed title="Custom event creator" className="xl:col-span-2">
           <div className="grid gap-x-8 gap-y-4 lg:grid-cols-2">
             <div className="space-y-3">
               <Field label="Headline">
@@ -443,11 +455,11 @@ export function GodMode() {
         </Panel>
 
         {/* ---------------------------------------------------------------- */}
-        <Panel title="Your interventions" aside={<span className="num">{w.interventions} in all</span>} pad={false}>
+        <Panel boxed title="Your interventions" aside={<span className="num">{w.interventions} in all</span>} pad={false}>
           {!divine.length ? <Empty>You have not interfered. Yet.</Empty> : divine.map((ev) => <EventRow key={ev.id} w={w} ev={ev} dense />)}
         </Panel>
 
-        <Panel title="A new society">
+        <Panel boxed title="A new society">
           <p className="text-[13px] text-dim">
             This world grew from the seed <span className="num rounded-sm bg-raise px-1.5 py-0.5 text-fg">{w.seed}</span>. The same seed always produces the same forty people and — if you never interfere — the same history.
           </p>

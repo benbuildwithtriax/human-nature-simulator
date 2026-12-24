@@ -35,7 +35,7 @@ export function Transport({ jumps = [1, 7, 30], compact }: { jumps?: number[]; c
             type="button"
             onClick={() => step(n)}
             title={`Advance ${n} ${n === 1 ? 'day' : 'days'}`}
-            className={`num bg-raise px-2.5 py-1.5 text-xs transition-colors hover:bg-[#2a2a28] hover:text-gold ${i ? 'border-l border-line' : ''}`}
+            className={`num bg-raise px-2.5 py-1.5 text-xs transition-colors hover:bg-hover hover:text-gold ${i ? 'border-l border-line' : ''}`}
           >
             +{n}
             {!compact && <span className="ml-0.5 text-mute">d</span>}

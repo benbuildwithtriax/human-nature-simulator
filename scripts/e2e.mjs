@@ -125,7 +125,7 @@ try {
   await click('+30');
   ok('time advances', (await day()) === 60, `day ${await day()}`);
   let w = await world();
-  ok('the society is saved as it runs', w?.day === 60 && w.version === 5);
+  ok('the society is saved as it runs', w?.day === 60 && w.version === 6);
   ok('memories, private drives and decision traces are being recorded', w.roster.some((id) => w.people[id].memories.length > 0) && w.roster.every((id) => w.people[id].inner) && w.roster.some((id) => w.people[id].recent.length > 0));
 
   console.log('\nDossier: mind and decision inspector');
@@ -196,6 +196,62 @@ try {
   ok('complete erasure leaves no trace anywhere in the saved society', !raw.includes(victim.name) && !w.people[victim.id] && !Object.keys(w.rels).some((k) => k.split('|').includes(victim.id)));
   ok('…and nobody grieves', !w.roster.some((id) => w.people[id].griefs.some((g) => g.about === victim.id)));
 
+  console.log('\nStories, causes and families');
+  await go('#/society');
+  await click('+30');
+  await click('+30');
+  w = await world();
+  ok('families exist, and the record keeps who is kin to whom', w.roster.some((id) => w.people[id].kin.length > 0) && Object.values(w.rels).some((r) => r.kin));
+  ok('the front page opens with a reading of the town', ((await page.$eval('[data-testid=lede]', (e) => e.innerText).catch(() => '')) || '').length > 60);
+  ok('…and shows the stories unfolding and who to watch', (await page.$$('[data-testid=front-stories] article')).length > 0 && (await page.$$('[data-testid=watchlist] li')).length > 0);
+  await go('#/stories');
+  const cards = await page.$$('[data-testid=story]');
+  ok('the Stories section lists the open threads', cards.length > 0 && cards.length === Math.min(15, w.stories.filter((s) => s.open).length), `${cards.length} shown · ${w.stories.filter((s) => s.open).length} open · ${w.stories.length} in all`);
+  const beatsOk = w.stories.every((s) => s.beats.every((b) => b.event < w.nextId && b.day <= w.day));
+  ok('…each made only of events on record', beatsOk);
+  const caused = w.events.filter((e) => e.cause !== undefined);
+  ok('events record what they followed from', caused.length > 0 && caused.every((e) => e.cause < e.id), `${caused.length} of ${w.events.length}`);
+  await go('#/archive');
+  const chains = await page.$$('[data-testid=chain] button');
+  ok('the archive shows the chain behind an event', chains.length > 0, `${chains.length} entries carry one`);
+  if (chains.length) {
+    await chains[0].click();
+    await sleep(150);
+    ok('…which opens to show what came before and after', (await page.$$('[data-testid=chain] ol li')).length >= 2);
+  }
+  const withKin = w.roster.map((id) => w.people[id]).find((p) => p.alive && p.kin.length > 0);
+  await openDossier(withKin.name);
+  await click('Profile', '[role=tab]');
+  ok('a dossier shows the family', !!(await page.$('[role=dialog] [data-testid=family]')));
+  await click('Relationships', '[role=tab]');
+  await click('History', 'button', '[role=dialog]');
+  ok('…and the history of a bond can be opened', !!(await page.$('[role=dialog] [data-testid=bond]')));
+  await page.keyboard.press('Escape');
+
+  console.log('\nWhat an intervention changed');
+  await go('#/god');
+  await click('Recession');
+  ok('an act is followed by an account of what it changed', !!(await page.$('[data-testid=aftermath]')));
+  await click('+30', 'button', 'header');
+  await click('What would have happened otherwise');
+  await page.waitForSelector('[data-testid=otherwise]', { timeout: 30000 }).catch(() => {});
+  const other = await page.$eval('[data-testid=otherwise]', (e) => e.innerText).catch(() => '');
+  ok('…and the untouched town can be replayed for comparison', /30 days after the act/.test(other) && /one alternate history/.test(other));
+  const feverCount = async () => (await world()).events.filter((e) => e.kind === 'epidemic').length;
+  const feverBefore = await feverCount();
+  await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.innerText.trim().startsWith('Fever'))?.click());
+  await sleep(150);
+  ok('a crisis is not unleashed by a single press', (await feverCount()) === feverBefore && /Press again to confirm/.test(await text()));
+
+  console.log('\nTheme');
+  await page.evaluate(() => document.querySelector('header button[aria-label*="paper theme"]')?.click());
+  await sleep(150);
+  ok('the paper theme can be switched on', (await page.evaluate(() => document.documentElement.dataset.theme)) === 'paper');
+  await page.reload({ waitUntil: 'networkidle0' });
+  await sleep(300);
+  ok('…and is remembered', (await page.evaluate(() => document.documentElement.dataset.theme)) === 'paper');
+  await page.evaluate(() => document.querySelector('header button[aria-label*="night theme"]')?.click());
+
   console.log('\nChronicle');
   await go('#/archive');
   await click('Chronicle', '[role=tab]');
@@ -212,8 +268,10 @@ try {
   // An older save: strip everything this version added and mark it as version 4.
   await page.evaluate((k) => {
     const o = JSON.parse(localStorage.getItem(k));
-    for (const id of o.roster) for (const f of ['memories', 'inner', 'griefs', 'recent', 'widowedDay']) delete o.people[id][f];
-    for (const f of ['news', 'circles', 'chronicle', 'marks']) delete o[f];
+    for (const id of o.roster) for (const f of ['memories', 'inner', 'griefs', 'recent', 'widowedDay', 'kin', 'form', 'burden', 'warnedDay']) delete o.people[id][f];
+    for (const f of ['news', 'circles', 'chronicle', 'marks', 'minors', 'stories']) delete o[f];
+    for (const k in o.rels) for (const f of ['kin', 'elder', 'strain', 'strainWhy', 'lastQuarrelDay', 'affair', 'log']) delete o.rels[k][f];
+    for (const e of o.events) delete e.cause;
     delete o.politics.graft;
     for (const id of o.roster) if (['vanished', 'erased'].includes(o.people[id].departedWhy)) o.people[id].departedWhy = 'removed';
     o.version = 4;
@@ -227,7 +285,7 @@ try {
   ok('a save from the previous version opens on the same day', (await day()) === w.day, `day ${await day()}`);
   await click('+7');
   const up = await world();
-  ok('…is upgraded, and runs on', up?.version === 5 && up.day === w.day + 7 && up.roster.every((id) => up.people[id].inner && Array.isArray(up.people[id].memories)));
+  ok('…is upgraded, and runs on', up?.version === 6 && Array.isArray(up.stories) && Array.isArray(up.minors) && up.roster.every((id) => Array.isArray(up.people[id].kin) && typeof up.people[id].form === 'number') && up.day === w.day + 7 && up.roster.every((id) => up.people[id].inner && Array.isArray(up.people[id].memories)));
 
   console.log('\nLaboratory');
   await go('#/lab');
@@ -258,14 +316,14 @@ try {
   ]) {
     await page.setViewport({ width: wd, height: ht });
     let overflow = [];
-    for (const v of ['society', 'individuals', 'observatory', 'archive', 'god', 'lab']) {
+    for (const v of ['society', 'stories', 'individuals', 'relationships', 'observatory', 'archive', 'god', 'lab', 'guide']) {
       await go(`#/${v}`);
       const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       if (over > 2) overflow.push(`${v} +${over}px`);
     }
     ok(`${label} (${wd}px): no page scrolls sideways`, !overflow.length, overflow.join(', '));
     const nav = await page.$$eval('nav li button', (b) => b.filter((x) => x.offsetParent !== null).length);
-    ok(`${label}: all seven sections are reachable`, nav === 7, `${nav} buttons`);
+    ok(`${label}: all eight sections are reachable`, nav === 8, `${nav} buttons`);
   }
   await page.setViewport({ width: 390, height: 800 });
   w = await world();

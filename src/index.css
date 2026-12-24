@@ -42,6 +42,58 @@
 
   --color-good: #0aac23;
   --color-bad: #eb6263;
+
+  /* Recessed fills, hover, and the danger family */
+  --color-well: #141413;
+  --color-hover: #282826;
+  --color-gold-wash: #463a26;
+  --color-warn: #f0a3a3;
+  --color-danger: #2a1818;
+  --color-danger-line: #5a2f2f;
+}
+
+:root {
+  color-scheme: dark;
+  /* Lightness of the generated figures (sigils, map dots), which depends on the ground they sit on. */
+  --figure-l: 66%;
+  --dot-l: 56%;
+  --node-l: 26%;
+  --paper-grain: none;
+}
+
+/* Paper: the same almanac, printed. Every surface, ink and data colour is re-set for a light ground. */
+html[data-theme='paper'] {
+  color-scheme: light;
+  --color-ink: #f3eee2;
+  --color-panel: #faf6ec;
+  --color-raise: #ebe4d3;
+  --color-line: #dbd2bd;
+  --color-edge: #b7ab92;
+  --color-fg: #1c1915;
+  --color-dim: #50493d;
+  --color-mute: #7d7464;
+  --color-gold: #8a5f0c;
+  --color-gold-soft: #9c7a34;
+  --color-gold-deep: #efe1b8;
+  --color-s-amber: #a56a00;
+  --color-s-blue: #1c68c9;
+  --color-s-aqua: #007f69;
+  --color-s-orange: #c24e0e;
+  --color-s-magenta: #bf2f76;
+  --color-s-green: #0a8a1e;
+  --color-s-violet: #6a54d6;
+  --color-s-red: #cc3f40;
+  --color-good: #0a8a1e;
+  --color-bad: #cc3f40;
+  --color-well: #efe8d8;
+  --color-hover: #e2d9c5;
+  --color-gold-wash: #e6d49f;
+  --color-warn: #a52f2c;
+  --color-danger: #f6ddd6;
+  --color-danger-line: #dca69c;
+  --figure-l: 32%;
+  --dot-l: 44%;
+  --node-l: 84%;
 }
 
 html,
@@ -59,6 +111,40 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   font-feature-settings: 'ss01';
+  transition:
+    background-color 0.25s,
+    color 0.25s;
+}
+
+/* Editorial voice: a section opens under a rule, not inside a box. */
+.rule-top {
+  border-top: 1px solid var(--color-edge);
+}
+.rule-double {
+  border-top: 3px double var(--color-edge);
+}
+.kicker {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--color-gold-soft);
+}
+.figure {
+  font-family: var(--font-display);
+  font-variant-numeric: lining-nums tabular-nums;
+  font-weight: 500;
+  line-height: 0.9;
+  letter-spacing: -0.01em;
+}
+.dropcap::first-letter {
+  float: left;
+  font-family: var(--font-display);
+  font-size: 3.4em;
+  line-height: 0.78;
+  padding: 0.08em 0.1em 0 0;
+  color: var(--color-gold);
+  font-weight: 600;
 }
 
 ::selection {
@@ -187,6 +273,20 @@ input[type='range']::-moz-range-thumb {
   animation: slide-in 0.22s ease-out both;
 }
 
+@keyframes ring-out {
+  from {
+    r: 5px;
+    opacity: 0.9;
+  }
+  to {
+    r: 17px;
+    opacity: 0;
+  }
+}
+.ring-out {
+  animation: ring-out 1.8s ease-out infinite;
+}
+
 @keyframes pulse-dot {
   0%,
   100% {
@@ -207,8 +307,12 @@ input[type='range']::-moz-range-thumb {
 @media (prefers-reduced-motion: reduce) {
   .rise,
   .slide-in,
-  .pulse-dot {
+  .pulse-dot,
+  .ring-out {
     animation: none;
+  }
+  .ring-out {
+    opacity: 0.5;
   }
   .map-dot {
     transition: none;

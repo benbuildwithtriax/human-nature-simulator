@@ -31,6 +31,10 @@ const ALWAYS: Record<string, ChronicleKind> = {
   austerity: 'economy',
   family: 'bond',
   graft: 'politics',
+  comingofage: 'bond',
+  succession: 'enterprise',
+  inheritance: 'conflict',
+  separation: 'bond',
 };
 
 /** Kinds that are history only when something about them is out of the ordinary. */

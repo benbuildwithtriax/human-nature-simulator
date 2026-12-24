@@ -1,6 +1,8 @@
 # The Human Nature Simulator
 
-An artificial society of forty simulated individuals. Each has a personality, ambitions, money worries and opinions about the others. You watch what they make of one another — and, through **God Mode**, interfere.
+An artificial society of forty simulated individuals — some of them kin. Each has a personality, ambitions, money worries, memories and opinions about the others. They marry, quarrel, have children, lose work, grieve and die, and their children grow up to take their place. You watch what they make of one another — and, through **God Mode**, interfere.
+
+It is free and will stay free: no accounts, no paid services, nothing to unlock.
 
 Everything runs locally in the browser. No backend, no API keys, no AI services: behaviour comes from a programmed simulation engine (personality-weighted decisions, relationship dynamics, a closed economy and probabilistic events).
 
@@ -16,21 +18,22 @@ npm run e2e        # browser tests against the production build (needs Chrome or
 npm run profile    # time per daily phase, and growth of everything that accumulates
 ```
 
-Keyboard: `Space` run/pause · `→` one day · `1`–`7` switch section · `?` guide · `Esc` close dossier.
+Keyboard: `Space` run/pause · `→` one day · `1`–`8` switch section · `?` guide · `Esc` close dossier. The sun/moon button switches between the night and paper themes; the speaker turns on a quiet tone for major events (off by default).
 
-## The seven sections
+## The eight sections
 
 | | Section | What it shows |
 |---|---|---|
-| I | **The Society** | Town map of where everyone is today, vital signs, dispatches, enterprises, the Steward |
-| II | **Individuals** | Directory of every character; open one for the full dossier |
-| III | **Relationships** | Interactive force-directed social network |
-| IV | **Observatory** | Indicators over time, leaderboards, wealth distribution, live activity |
-| V | **Event Archive** | Searchable, filterable history of everything notable |
-| VI | **God Mode** | Time controls, economic decrees, crises, opportunities, per-person interventions, custom events, reset |
-| VII | **Laboratory** | Copies of one society run side by side with different interventions, and compared |
+| I | **The Society** | The front page: a reading of the town drawn from its figures, vital signs, the whole history on one line, the town map, stories unfolding, people to watch, dispatches, the Steward, the children |
+| II | **Stories** | The threads the town is living through — feuds, courtships, households under strain, rises and falls — each told from the events that make it up |
+| III | **Individuals** | Directory of every character; open one for the full dossier |
+| IV | **Relationships** | Interactive force-directed social network |
+| V | **Observatory** | Indicators over time, leaderboards, wealth distribution, live activity |
+| VI | **Event Archive** | Searchable history; every event shows what it followed from and what it led to |
+| VII | **God Mode** | Time, economic decrees, crises, opportunities, per-person interventions, custom events — and an account of what each act changed |
+| VIII | **Laboratory** | Copies of one society run side by side with different interventions, and compared |
 
-A dossier's **Mind** tab shows what a person remembers, what they are grieving and which private motives their behaviour has revealed; any decision under **Life** can be opened to see how it was scored. See [docs/EVOLUTION.md](docs/EVOLUTION.md) for the full account of these systems and how they were verified.
+A dossier's **Mind** tab shows what a person remembers, what they are grieving and which private motives their behaviour has revealed; any decision under **Life** can be opened to see how it was scored. The **Profile** tab shows their family, the threads they are part of and how they are doing at work; under **Relationships**, any tie opens to the pair's own history. See [docs/EVOLUTION.md](docs/EVOLUTION.md) and [docs/TRANSFORMATION.md](docs/TRANSFORMATION.md) for the full account of these systems and how they were verified.
 
 ## How the simulation works
 
@@ -43,16 +46,20 @@ One call to `stepDay(world)` advances the society by a day:
 5. **Decisions** — each person scores ~24 possible actions from their traits, mood, goals and relationships, and picks one (deliberate people near-greedily, impulsive people erratically)
 6. **Interactions** — the chosen action is resolved, with consequences for money, trust, reputation and mood
 7. **Economy** — households spend, firms pay wages/tax/dividends, the treasury pays salaries and welfare
+   - then **Pressure** — want strains a marriage; grief and strain lower form at work; poor form brings a warning, then dismissal
 8. **Reputation & influence** — reputation settles toward the record of one's deeds
 9. **Politics** — approval, campaigns, alliances, elections, leadership challenges, policy
 10. **Events** — economic cycles, scandals, festivals, crises, windfalls, arrivals and departures
-11. **Record** — a metrics snapshot and personal histories
+    - then **Generations** — births, guardianship, coming of age
+11. **Record** — a metrics snapshot, personal histories, the chronicle, and the story threads
 
 Principles the engine enforces (and `npm run soak` checks):
 
 - **Money is conserved.** Crowns only enter or leave through God Mode or migration; everything else is a transfer.
 - **Seeded and reproducible.** The same seed yields the same forty people and, absent interventions, the same history. The RNG state is part of the save.
 - **Actions have consequences.** Broken promises lower everyone's trust in the defaulter; betrayals ripple to the victim's friends; undiscovered misdeeds accumulate as scandal risk.
+- **Causes are recorded, not inferred.** When one event follows from another the engine writes the link down at that moment, and a cause never comes after its effect.
+- **Stories are readings, not scripts.** A thread is opened, advanced and closed only by events that occurred.
 
 ## Architecture
 
@@ -68,7 +75,12 @@ src/
     interactions.ts    resolving actions into consequences
     relationships.ts   affinity, trust, categories
     psychology.ts      mood, reputation, influence
-    economy.ts         closed-loop economy, firms, partnerships
+    economy.ts         closed-loop economy, firms, partnerships, succession
+    pressure.ts        household strain and form at work
+    kin.ts             kinship, children, coming of age, estates
+    stories.ts         story threads read from the record
+    impact.ts          what an intervention changed; the counterfactual replay
+    memory.ts / inner.ts / loss.ts / news.ts / chronicle.ts / experiment.ts
     politics.ts        elections, policy, disputes
     events.ts          event engine
     god.ts             every God Mode intervention
@@ -77,7 +89,7 @@ src/
     persistence.ts     localStorage
   store/useSim.ts    Zustand store: clock, navigation, autosave
   ui/                Shared components (charts, dossier, feed, primitives)
-  views/             The six sections
+  views/             The eight sections
 scripts/soak.ts      Headless invariant + balance test
 ```
 

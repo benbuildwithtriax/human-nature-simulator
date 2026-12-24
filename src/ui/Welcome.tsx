@@ -5,13 +5,14 @@ import { Btn } from './primitives';
 const KEY = 'human-nature-simulator.welcomed';
 
 const STEPS: [string, string][] = [
-  ['Press Space, and watch.', 'Forty people begin living: working, befriending, courting, cheating, forgiving. Nothing is scripted. Speed it up from the top bar.'],
+  ['Press Space, and watch.', 'Forty people — some of them kin — begin living: working, befriending, courting, cheating, forgiving, raising children. Nothing is scripted. Speed it up from the top bar.'],
   ['Open anyone.', 'Click a name anywhere. The Mind tab shows what they remember, what they are grieving, and the private motives their behaviour has given away so far.'],
   ['Ask why.', 'Under “Life”, open any decision to see what was weighed, what tipped it, and what came of it — taken from the calculation itself.'],
-  ['Then interfere.', 'God Mode changes one thing in this town. The Laboratory runs copies of it side by side, so you can see what the change alone was responsible for.'],
+  ['Follow a story.', 'Stories gathers what is unfolding — a feud, a marriage under strain, a rise, a fall — and every event says what it followed from.'],
+  ['Then interfere.', 'God Mode changes one thing in this town, and shows you what would have happened otherwise. The Laboratory runs copies side by side.'],
 ];
 
-/** First-visit orientation: four sentences, then out of the way. */
+/** First-visit orientation: five sentences, then out of the way. */
 export function Welcome() {
   const [open, setOpen] = useState(() => {
     try {
@@ -45,7 +46,7 @@ export function Welcome() {
         <ol className="mt-5 space-y-3.5">
           {STEPS.map(([title, text], i) => (
             <li key={title} className="grid grid-cols-[1.6rem_minmax(0,1fr)] gap-2">
-              <span className="num pt-0.5 text-[11px] text-gold">{['I', 'II', 'III', 'IV'][i]}</span>
+              <span className="num pt-0.5 text-[11px] text-gold">{['I', 'II', 'III', 'IV', 'V'][i]}</span>
               <div>
                 <div className="text-[14px] font-medium">{title}</div>
                 <p className="text-[13px] leading-snug text-dim">{text}</p>

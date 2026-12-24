@@ -403,7 +403,7 @@ export function Laboratory() {
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
         <div className="space-y-5">
-          <Panel title="Design">
+          <Panel boxed title="Design">
             <div className="label mb-1.5">Starting point</div>
             <div className="grid gap-1.5">
               {(

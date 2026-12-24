@@ -1,53 +1,72 @@
 import type { ReactNode } from 'react';
-import { useSim } from '../store/useSim';
+import { VIEWS, useSim } from '../store/useSim';
 import type { EventCategory, Person, RelKind } from '../engine/types';
 
 export const fmt = (n: number) => Math.round(n).toLocaleString('en-GB');
 export const crowns = (n: number) => `${fmt(n)} cr`;
 
 export const KIND_COLOR: Record<RelKind, string> = {
-  acquaintance: '#5d5a54',
-  friendship: '#00a888',
-  family: '#d28e05',
-  kin: '#c9a25a',
-  romantic: '#e24d8b',
-  partnership: '#338ced',
-  mentorship: '#9887ef',
-  rivalry: '#e76624',
-  distrust: '#8d8980',
-  hostility: '#eb6263',
+  acquaintance: 'var(--color-edge)',
+  friendship: 'var(--color-s-aqua)',
+  family: 'var(--color-s-amber)',
+  kin: 'var(--color-gold)',
+  romantic: 'var(--color-s-magenta)',
+  partnership: 'var(--color-s-blue)',
+  mentorship: 'var(--color-s-violet)',
+  rivalry: 'var(--color-s-orange)',
+  distrust: 'var(--color-mute)',
+  hostility: 'var(--color-s-red)',
 };
 export const NEGATIVE: RelKind[] = ['rivalry', 'distrust', 'hostility'];
 
 export const CATEGORY_COLOR: Record<EventCategory, string> = {
-  economic: '#d28e05',
-  social: '#00a888',
-  political: '#338ced',
-  personal: '#9887ef',
-  divine: '#e24d8b',
+  economic: 'var(--color-s-amber)',
+  social: 'var(--color-s-aqua)',
+  political: 'var(--color-s-blue)',
+  personal: 'var(--color-s-violet)',
+  divine: 'var(--color-s-magenta)',
 };
 
-export function Panel({ title, aside, children, className = '', pad = true }: { title?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string; pad?: boolean }) {
+/**
+ * A section of a page. It opens under a rule with a small-caps heading, like a column in a printed
+ * almanac — not a card. `boxed` is for the few places that need a contained surface (forms, tables
+ * of controls).
+ */
+export function Panel({ title, aside, children, className = '', pad = true, boxed }: { title?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string; pad?: boolean; boxed?: boolean }) {
+  if (boxed)
+    return (
+      <section className={`rounded-sm border border-line bg-panel ${className}`}>
+        {title && (
+          <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
+            <h3 className="label !text-dim">{title}</h3>
+            {aside && <div className="flex items-center gap-2 text-xs text-mute">{aside}</div>}
+          </header>
+        )}
+        <div className={pad ? 'p-4' : ''}>{children}</div>
+      </section>
+    );
   return (
-    <section className={`rounded-md border border-line bg-panel ${className}`}>
+    <section className={`rule-top ${className}`}>
       {title && (
-        <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
-          <h3 className="label !text-dim">{title}</h3>
-          {aside && <div className="flex items-center gap-2 text-xs text-mute">{aside}</div>}
+        <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 pt-2 pb-2.5">
+          <h3 className="label !text-fg">{title}</h3>
+          {aside && <div className="flex min-w-0 items-center gap-2 text-right text-xs text-mute">{aside}</div>}
         </header>
       )}
-      <div className={pad ? 'p-4' : ''}>{children}</div>
+      <div className={title ? (pad ? 'pb-1' : '') : pad ? 'pt-3' : ''}>{children}</div>
     </section>
   );
 }
 
-export function PageHeader({ numeral, title, children, aside }: { numeral: string; title: string; children?: ReactNode; aside?: ReactNode }) {
+export function PageHeader({ title, children, aside }: { numeral?: string; title: string; children?: ReactNode; aside?: ReactNode }) {
+  const view = useSim((s) => s.view);
+  const numeral = VIEWS.find((v) => v.key === view)?.numeral;
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <div className="label mb-1 !text-gold-soft">Section {numeral}</div>
-        <h1 className="font-display text-4xl leading-none font-medium tracking-tight">{title}</h1>
-        {children && <p className="mt-2 max-w-2xl text-dim">{children}</p>}
+        {numeral && <div className="kicker mb-1.5">Section {numeral}</div>}
+        <h1 className="font-display text-[44px] leading-[0.95] font-medium tracking-tight">{title}</h1>
+        {children && <p className="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-dim">{children}</p>}
       </div>
       {aside}
     </div>
@@ -74,9 +93,9 @@ export function Btn({
   small?: boolean;
 }) {
   const tones = {
-    default: 'border-line bg-raise text-fg hover:border-edge hover:bg-[#282826]',
-    gold: 'border-gold-soft bg-gold-deep text-gold hover:bg-[#463a26]',
-    danger: 'border-[#5a2f2f] bg-[#2a1818] text-[#f0a3a3] hover:bg-[#3a1f1f]',
+    default: 'border-line bg-raise text-fg hover:border-edge hover:bg-hover',
+    gold: 'border-gold-soft bg-gold-deep text-gold hover:bg-gold-wash',
+    danger: 'border-danger-line bg-danger text-warn hover:brightness-110',
     ghost: 'border-transparent text-dim hover:text-fg hover:bg-raise',
   };
   return (
@@ -144,7 +163,7 @@ export function Sigil({ person, size = 40, ring }: { person: Person; size?: numb
   const rot = (s >> 3) % 360;
   const inner = 0.28 + ((s >> 5) % 30) / 100;
   const style = (s >> 9) % 3;
-  const col = `hsl(${person.hue} 24% 66%)`;
+  const col = `hsl(${person.hue} 28% var(--figure-l))`;
   const pts: string[] = [];
   for (let i = 0; i < n * 2; i++) {
     const r = i % 2 === 0 ? 0.78 : style === 0 ? 0.78 * inner : style === 1 ? 0.5 : 0.78;
@@ -153,9 +172,9 @@ export function Sigil({ person, size = 40, ring }: { person: Person; size?: numb
   }
   return (
     <svg width={size} height={size} viewBox="0 0 100 100" className="shrink-0" style={{ opacity: person.alive ? 1 : 0.45 }} aria-hidden>
-      <circle cx="50" cy="50" r="48" fill="#141413" stroke={ring ? 'var(--color-gold)' : 'var(--color-edge)'} strokeWidth={ring ? 3 : 2} />
-      <polygon points={pts.join(' ')} fill="none" stroke={col} strokeWidth="2.5" strokeLinejoin="round" opacity="0.55" />
-      <text x="50" y="51" textAnchor="middle" dominantBaseline="central" fontFamily="var(--font-display)" fontSize="34" fontWeight="600" fill={col}>
+      <circle cx="50" cy="50" r="48" fill="var(--color-well)" stroke={ring ? 'var(--color-gold)' : 'var(--color-edge)'} strokeWidth={ring ? 3 : 2} />
+      <polygon points={pts.join(' ')} fill="none" style={{ stroke: col }} strokeWidth="2.5" strokeLinejoin="round" opacity="0.55" />
+      <text x="50" y="51" textAnchor="middle" dominantBaseline="central" fontFamily="var(--font-display)" fontSize="34" fontWeight="600" style={{ fill: col }}>
         {person.first[0]}
         {person.last[0]}
       </text>

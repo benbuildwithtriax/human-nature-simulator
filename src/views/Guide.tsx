@@ -4,8 +4,9 @@ import { SPEEDS, VIEWS, useSim, type ViewKey } from '../store/useSim';
 const CONTENTS = [
   ['how', 'How it works'],
   ['day', 'One simulated day'],
-  ['sections', 'The seven sections'],
+  ['sections', 'The eight sections'],
   ['minds', 'Minds, memory and loss'],
+  ['lives', 'Families, consequences and stories'],
   ['controls', 'Controls'],
   ['run', 'Running a simulation'],
   ['god', 'God Mode in detail'],
@@ -14,7 +15,8 @@ const CONTENTS = [
 ] as const;
 
 const SECTION_NOTES: Record<string, string> = {
-  society: 'The overview: headline numbers, a town map showing where everyone is and what they are doing, enterprises, public institutions, who is out of work, the Steward and the economic climate.',
+  society: 'The front page: a short reading of the town drawn from its own figures, the vital signs, the whole history on one line, a map of where everyone is, the stories unfolding, the people to watch, the latest dispatches, the Steward, the children, and the economy.',
+  stories: 'The threads the town is living through — feuds, courtships, households under strain, falls and rises, ventures, contests, griefs — each told from the events that make it up, with the question it currently turns on.',
   individuals: 'A directory of every character. Search by name, trade or temperament, and sort.',
   relationships: 'The social network. Choose which kinds of tie are shown, then click a person or a connection to inspect it.',
   observatory: 'Statistics: eight indicators, charts over time, the distribution of wealth, leaderboards and a live activity feed.',
@@ -125,7 +127,7 @@ export function Guide() {
           />
         </Chapter>
 
-        <Chapter id="sections" title="The seven sections">
+        <Chapter id="sections" title="The eight sections">
           <Terms
             items={VIEWS.map((v) => [
               <span key={v.key} className="flex items-baseline gap-2">
@@ -136,13 +138,14 @@ export function Guide() {
             ])}
           />
           <p className="pt-2">
-            Clicking any person, anywhere, opens their <B>dossier</B> — a side panel with three tabs:
+            Clicking any person, anywhere, opens their <B>dossier</B> — a side panel with four tabs:
           </p>
           <Terms
             items={[
-              ['Profile', 'Current state, personality, ambitions, finances and their record.'],
-              ['Relationships', 'Every tie, with affinity and the trust each side holds in the other.'],
-              ['Chronicle', 'Significant decisions with the reasons behind them, recent interactions and a life timeline.'],
+              ['Profile', 'Current state, the threads they are in the middle of, family, character drawn as a shape, form at work, ambitions, finances and their record.'],
+              ['Mind', 'Private motivations, memories, losses and standing — see below.'],
+              ['Relationships', 'Every tie, with affinity and the trust each side holds in the other. Open “History” on any of them for the pair’s own record: milestones in order, strain at home and where it came from, and what each remembers of the other.'],
+              ['Life', 'The last few days choice by choice, significant decisions with the reasons behind them, recent interactions and a life timeline.'],
             ]}
           />
         </Chapter>
@@ -175,6 +178,41 @@ export function Guide() {
           />
         </Chapter>
 
+        <Chapter id="lives" title="Families, consequences and stories">
+          <Terms
+            items={[
+              [
+                'Kin',
+                'Some of the founders are parents and grown children, or brothers and sisters; a few are estranged. Kin look out for one another more readily than friends do, do not court one another, and grieve one another harder.',
+              ],
+              [
+                'Children',
+                'Couples who are settled and not under strain may have children. A child is not yet a character: it is a cost and a joy to its household. At eighteen it joins the town as a person in its own right, with a temperament drawn from both parents, their name, and whatever was left to it.',
+              ],
+              [
+                'Inheritance',
+                'An estate passes to a spouse, then to children in equal parts, then to brothers and sisters, a parent, or the closest companion. A child’s share is held in trust at the Commons Bank. A business passes to family where there is family; two heirs with equal claims may fall out over it. Orphans are taken in by kin, or become wards of the town.',
+              ],
+              [
+                'Trouble travels',
+                'A lost living puts strain on a marriage; some partners quarrel, others stand by each other, and which depends on who they are. Grief, strain at home and want all lower a person’s form at work; poor form brings a warning, then dismissal — which is its own trouble at home. Marriages settle to a level that suits the couple, and some end.',
+              ],
+              [
+                'Affairs and jealousy',
+                'A cooling marriage, a strained one, or simply a person of loose principles may lead to an affair. It is a secret until it is discovered; then it is a betrayal like any other, and often the end. Those passed over when someone they loved chooses another remember that too.',
+              ],
+              [
+                'Because, and led to',
+                'When one event follows from another, the simulation writes the link down at that moment. The archive and the dispatches show it: “Because a business has closed, day 141 · Led to a warning at work”. Open the line to walk the chain. No link is inferred afterwards.',
+              ],
+              [
+                'Stories',
+                'A thread opens when the record gives it reason to — a first quarrel, a courtship, a new firm, a death — gathers the events that belong to it, and closes when the matter is settled. The question under each title is read from the present state of the people in it. Nothing is scripted and no ending is preferred.',
+              ],
+            ]}
+          />
+        </Chapter>
+
         <Chapter id="controls" title="Controls">
           <p>
             The top bar holds <B>Run / Pause</B>, jump buttons (<span className="num text-fg">+1</span>, <span className="num text-fg">+7</span>, <span className="num text-fg">+30</span> days) and speed (
@@ -192,12 +230,14 @@ export function Guide() {
               ],
               [
                 <span key="k" className="flex items-center gap-1.5">
-                  <Key>1</Key>–<Key>6</Key>
+                  <Key>1</Key>–<Key>8</Key>
                 </span>,
                 'Jump to a section.',
               ],
               [<Key key="k">?</Key>, 'Open this guide.'],
               [<Key key="k">Esc</Key>, 'Close the dossier.'],
+              ['Sun / moon', 'Switch between the night theme and the paper theme. Your choice is remembered.'],
+              ['Speaker', 'A quiet two-note tone when something major happens. Off unless you turn it on; made in the browser, with no audio files.'],
             ]}
           />
         </Chapter>
@@ -229,7 +269,7 @@ export function Guide() {
                 Stewards change.
               </>,
               <>
-                <B>Read the story back.</B> Use the <Go to="archive">Event Archive</Go>, filtered to high importance or to one person, and that person’s Chronicle tab, to reconstruct what happened and why.
+                <B>Read the story back.</B> <Go to="stories">Stories</Go> tells each thread from its beginning. The <Go to="archive">Event Archive</Go>, filtered to one person or to major events, shows what each event followed from and what it led to.
               </>,
               <>
                 <B>Finish or begin again.</B> There is no end state; you stop when you have seen enough. To start over, use “A new society” in God Mode.
@@ -252,7 +292,8 @@ export function Guide() {
               [
                 'Events and crises',
                 <>
-                  Major events (community celebration, snap election, public scandal), opportunities (rich contracts, hiring fair, scholarship, public post) and crises (fever, fire).
+                  Major events (community celebration, snap election, public scandal), opportunities (rich contracts, hiring fair, scholarship, public post) and crises (fever, fire). The destructive ones take two presses: the
+                  first arms, the second fires.
                 </>,
               ],
               [
@@ -265,13 +306,21 @@ export function Guide() {
               [
                 'Four ways to be gone',
                 <>
-                  <B>Death</B>: known and final; the estate passes to a spouse or closest companion, and those who loved them mourn. <B>Disappearance</B>: nobody knows; their money is held in trust, people search and
+                  <B>Death</B>: known and final; the estate passes to a spouse, children or other kin, a business to its heirs, young children to a guardian, and those who loved them mourn. <B>Disappearance</B>: nobody knows; their money is held in trust, people search and
                   speculate, and hope fades slowly. <B>Erasure, records kept</B>: gone by your hand, with their money; everyone remembers and feels the absence, but nobody searches. <B>Complete erasure</B>: every trace is
                   removed — relationships, memories, events, mentions in other people’s histories — so nobody reacts, because nobody remembers.
                 </>,
               ],
               ['A new character', 'Set a name, age, occupation, temperament and starting wealth — or introduce a wholly random stranger.'],
               ['Custom event', 'Write a headline and a description, choose who is affected, and set the effect per person on happiness, stress, wealth, reputation and trust.'],
+              [
+                'What it changed',
+                <>
+                  After each act, a panel at the top sets the town the moment after against the moment before: who was touched, and which measures moved. Run on a while and ask <B>What would have happened otherwise?</B> — the
+                  copy of the town taken the instant before you acted is run forward, untouched and with the same dice, and set beside the real one. You see who stands differently, what happened only because you acted, and
+                  what would have happened and did not. It is one alternate history, not an average: for that, use the Laboratory. The last five acts are kept for the session.
+                </>,
+              ],
               ['Your interventions', 'A running log of what you have done.'],
               ['A new society', 'Type a seed, ask for a suggestion, or reuse the same seed to replay this world from day 0. Resetting erases the current society and cannot be undone.'],
             ]}
@@ -280,7 +329,7 @@ export function Guide() {
 
         <Chapter id="lab" title="The Laboratory">
           <p>
-            God Mode changes the one town you are watching, so you never see what would have happened otherwise. The <Go to="lab">Laboratory</Go> answers that: it copies a society two to four times, applies a different
+            God Mode’s own account of what an act changed is a single alternate history of the town you are watching. The <Go to="lab">Laboratory</Go> is for designed comparisons: it copies a society two to four times, applies a different
             intervention to each copy, runs them all forward, and sets the results side by side.
           </p>
           <Terms

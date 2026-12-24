@@ -128,6 +128,30 @@ function trimTimelines(S: Sim) {
   }
 }
 
+/** How long after someone has gone a passing acquaintance with them stays on the books. */
+export const ACQUAINTANCE_LAPSE = 360;
+
+/**
+ * The town does not keep a file on everyone a dead man once nodded to. Once a month, ties to people
+ * three years gone lapse if they never amounted to anything: no kinship, no bond, no betrayal, no
+ * history worth a line. Everything that mattered — friendships, feuds, marriages, family — is kept
+ * for good, as are the memories and griefs people carry, which do not depend on these records.
+ */
+function lapseOldAcquaintances(S: Sim) {
+  const { w } = S;
+  if (w.day % 30 !== 7) return;
+  for (const k in w.rels) {
+    const r = w.rels[k];
+    const a = w.people[r.a];
+    const b = w.people[r.b];
+    const gone = !a.alive ? a : !b.alive ? b : null;
+    if (!gone || gone.departedDay === undefined || w.day - gone.departedDay < ACQUAINTANCE_LAPSE) continue;
+    if (r.kin || r.bond !== 'none' || r.betrayals || r.mentorId || r.log?.length) continue;
+    if (Math.abs(r.affinity) >= 25 || r.romance >= 20) continue;
+    delete w.rels[k];
+  }
+}
+
 export const PHASES: [string, (S: Sim, mind: Mind) => void][] = [
   ['grief', (S) => updateGrief(S)], //                 what is being carried
   ['psychology', (S) => updatePsychology(S)], //       1  psychological conditions
@@ -146,7 +170,7 @@ export const PHASES: [string, (S: Sim, mind: Mind) => void][] = [
   ['memory', (S) => fadeMemories(S)],
   ['chronicle', (S) => chronicle(S)], //               what history will keep
   ['stories', (S) => storytell(S)], //                 the threads the town is living through
-  ['record', (S) => (recordDay(S), trimTimelines(S))], // 11 the record
+  ['record', (S) => (recordDay(S), trimTimelines(S), lapseOldAcquaintances(S))], // 11 the record
 ];
 
 export function stepDay(w: World, mind: Mind = ruleMind) {

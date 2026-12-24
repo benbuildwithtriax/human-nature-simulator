@@ -28,7 +28,8 @@ import { stepDay } from '../src/engine/simulation';
 import type { Person, World } from '../src/engine/types';
 
 const QUICK = process.argv.includes('quick');
-const SEEDS = QUICK ? ['alpha', 'beta', 'gamma', 'delta'] : ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta'];
+const ALL_SEEDS = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta'];
+const SEEDS = QUICK ? ALL_SEEDS.slice(0, 4) : ALL_SEEDS;
 
 let passed = 0;
 let failed = 0;
@@ -131,7 +132,9 @@ function wed(w: World, a: Person, b: Person, affinity: number, trust: number, ro
 section('1 · Personality shapes decisions (pooled across societies, first 150 days)');
 {
   const rows: { p: Person; acts: Record<string, number>; n: number }[] = [];
-  for (const seed of SEEDS) {
+  // Always all eight societies: some of these actions are taken on well under 1% of days, and four
+  // societies are too few to measure them.
+  for (const seed of ALL_SEEDS) {
     const w = createWorld(seed);
     const log: Log = [];
     const start = new Map(alivePeople(w).map((p) => [p.id, p]));

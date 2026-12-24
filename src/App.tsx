@@ -5,6 +5,7 @@ import { SPEEDS, VIEWS, useSim, useWorld } from './store/useSim';
 import { Dossier } from './ui/Dossier';
 import { linkNames } from './ui/Feed';
 import { Transport } from './ui/Transport';
+import { chime } from './ui/sound';
 import { Welcome } from './ui/Welcome';
 import { CATEGORY_COLOR } from './ui/primitives';
 import { Archive } from './views/Archive';
@@ -15,6 +16,7 @@ import { Laboratory } from './views/Laboratory';
 import { Observatory } from './views/Observatory';
 import { Relationships } from './views/Relationships';
 import { Society } from './views/Society';
+import { Stories } from './views/Stories';
 
 const PHASE_TONE: Record<string, string> = {
   stable: 'var(--color-mute)',
@@ -45,7 +47,7 @@ function useClock() {
         s.setRunning(!s.running);
       } else if (e.key === '.' || e.key === 'ArrowRight') s.step(1);
       else if (e.key === 'Escape') s.select(null);
-      else if (/^[1-7]$/.test(e.key)) s.setView(VIEWS[Number(e.key) - 1].key);
+      else if (/^[1-8]$/.test(e.key)) s.setView(VIEWS[Number(e.key) - 1].key);
       else if (e.key === '?') s.setView('guide');
     };
     window.addEventListener('keydown', onKey);
@@ -58,15 +60,10 @@ function Nav() {
   const setView = useSim((s) => s.setView);
   const savedAt = useSim((s) => s.savedAt);
   const w = useWorld();
+  const open = w.stories.filter((x) => x.open).length;
   return (
-    <nav className="z-20 flex shrink-0 border-line bg-panel max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:border-t lg:w-60 lg:flex-col lg:border-r">
-      <div className="hidden border-b border-line px-5 py-5 lg:block">
-        <div className="label mb-2 !text-gold-soft">An artificial society</div>
-        <div className="font-display text-[26px] leading-[1.05] font-semibold tracking-tight">
-          The Human Nature <span className="text-gold italic">Simulator</span>
-        </div>
-      </div>
-      <ul className="flex flex-1 lg:flex-col lg:py-3">
+    <nav className="z-20 flex shrink-0 items-stretch border-line bg-panel max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:border-t lg:border-b lg:px-8" aria-label="Sections">
+      <ul className="flex min-w-0 flex-1 lg:flex-none lg:gap-1">
         {VIEWS.map((v) => {
           const on = view === v.key;
           return (
@@ -75,58 +72,58 @@ function Nav() {
                 type="button"
                 onClick={() => setView(v.key)}
                 aria-current={on ? 'page' : undefined}
-                className={`group relative flex w-full items-center gap-3 px-1 py-2.5 text-left transition-colors max-lg:flex-col max-lg:gap-0.5 lg:px-5 ${on ? 'bg-raise text-fg' : 'text-dim hover:bg-raise/50 hover:text-fg'}`}
+                title={`${v.title} — ${v.blurb}`}
+                className={`group relative flex w-full items-baseline justify-center gap-2 px-0.5 py-2 transition-colors max-lg:flex-col max-lg:items-center max-lg:gap-0 lg:px-3 lg:py-2.5 ${on ? 'text-fg' : 'text-mute hover:text-fg'}`}
               >
-                <span className={`absolute bg-gold transition-opacity max-lg:inset-x-0 max-lg:top-0 max-lg:h-0.5 lg:inset-y-0 lg:left-0 lg:w-0.5 ${on ? 'opacity-100' : 'opacity-0'}`} />
-                <span className={`num w-6 text-center text-[10px] lg:text-right lg:text-[11px] ${on ? 'text-gold' : 'text-mute'}`}>{v.numeral}</span>
-                <span className="min-w-0">
-                  <span className="hidden truncate text-[13px] font-medium tracking-wide lg:block">{v.title}</span>
-                  <span className="block text-[10px] font-medium tracking-wide lg:hidden">{v.short}</span>
-                  <span className="hidden truncate text-[11px] text-mute lg:block">{v.blurb}</span>
-                </span>
+                <span className={`absolute inset-x-0 h-0.5 bg-gold transition-opacity max-lg:top-0 lg:inset-x-3 lg:-bottom-px ${on ? 'opacity-100' : 'opacity-0'}`} />
+                <span className={`num text-[9.5px] lg:text-[10px] ${on ? 'text-gold' : 'text-mute'}`}>{v.numeral}</span>
+                <span className="hidden font-display text-[19px] leading-none font-medium tracking-tight lg:block">{v.title}</span>
+                <span className="block text-[10px] font-medium tracking-wide lg:hidden">{v.short}</span>
+                {v.key === 'stories' && open > 0 && <span className="num hidden text-[10px] text-gold-soft lg:inline">{open}</span>}
               </button>
             </li>
           );
         })}
       </ul>
-      <button
-        type="button"
-        onClick={() => setView('guide')}
-        aria-current={view === 'guide' ? 'page' : undefined}
-        className={`relative hidden w-full items-center gap-3 border-t border-line px-5 py-3 text-left transition-colors lg:flex ${view === 'guide' ? 'bg-raise text-fg' : 'text-dim hover:bg-raise/50 hover:text-fg'}`}
-      >
-        <span className={`absolute inset-y-0 left-0 w-0.5 bg-gold transition-opacity ${view === 'guide' ? 'opacity-100' : 'opacity-0'}`} />
-        <span className={`num w-6 text-right text-[11px] ${view === 'guide' ? 'text-gold' : 'text-mute'}`}>?</span>
-        <span>
-          <span className="block text-[13px] font-medium tracking-wide">Guide</span>
-          <span className="block text-[11px] text-mute">How it all works</span>
+      <div className="ml-auto hidden items-center gap-4 text-[11px] text-mute xl:flex">
+        <span title="The seed this society grew from. The same seed always grows the same society.">
+          <span className="label mr-1.5">Seed</span>
+          <span className="num text-dim">{w.seed}</span>
         </span>
-      </button>
-      <div className="hidden space-y-1 border-t border-line px-5 py-4 text-[11px] text-mute lg:block">
-        <div className="flex justify-between gap-2">
-          <span className="label">Seed</span>
-          <span className="num truncate text-dim" title={w.seed}>
-            {w.seed}
-          </span>
-        </div>
-        <div className="flex justify-between gap-2">
-          <span className="label">Record</span>
+        <span>
+          <span className="label mr-1.5">Record</span>
           <span className="num text-dim">{savedAt ? `saved ${new Date(savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : 'in memory'}</span>
-        </div>
-        <div className="pt-2 leading-snug">Space run / pause · → one day · 1–7 sections · ? guide</div>
+        </span>
       </div>
     </nav>
+  );
+}
+
+function IconBtn({ label, title, on, onClick, children }: { label: string; title: string; on?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} aria-pressed={on} title={title} className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[3px] border text-xs transition-colors ${on ? 'border-gold-soft bg-gold-deep text-gold' : 'border-line bg-raise text-dim hover:border-edge hover:text-gold'}`}>
+      {children}
+    </button>
   );
 }
 
 function TopBar() {
   const w = useWorld();
   const running = useSim((s) => s.running);
+  const theme = useSim((s) => s.theme);
+  const sound = useSim((s) => s.sound);
+  const view = useSim((s) => s.view);
   const h = w.history[w.history.length - 1];
   return (
-    <header className="z-10 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-line bg-panel/95 px-4 py-2.5 backdrop-blur lg:px-8">
-      <div className="flex items-center gap-5">
-        <div className="flex items-baseline gap-2.5">
+    <header className="z-10 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 bg-panel px-4 py-2.5 lg:px-8 lg:pt-3.5 lg:pb-2">
+      <div className="flex min-w-0 items-center gap-5">
+        <button type="button" onClick={() => useSim.getState().setView('society')} className="hidden text-left lg:block" title="The Human Nature Simulator">
+          <span className="block font-display text-[22px] leading-none font-semibold tracking-tight">
+            The Human Nature <span className="text-gold italic">Simulator</span>
+          </span>
+          <span className="label mt-1 block !text-[9px]">An artificial society · {w.name}</span>
+        </button>
+        <div className="flex items-baseline gap-2.5 lg:border-l lg:border-line lg:pl-5">
           <span className={`h-1.5 w-1.5 self-center rounded-full ${running ? 'pulse-dot bg-gold' : 'bg-edge'}`} title={running ? 'Running' : 'Paused'} />
           <span className="label">Day</span>
           <span className="num text-2xl leading-none font-medium">{w.day}</span>
@@ -137,7 +134,7 @@ function TopBar() {
           <span className="text-[13px]">{PHASE_LABEL[w.economy.phase]}</span>
         </div>
         {h && (
-          <div className="hidden items-center gap-5 border-l border-line pl-5 xl:flex">
+          <div className="hidden items-center gap-5 border-l border-line pl-5 2xl:flex">
             {(
               [
                 ['Pop.', h.population, 'People living in the town today.'],
@@ -156,15 +153,40 @@ function TopBar() {
       </div>
       <div className="flex items-center gap-2">
         <Transport compact />
-        <button
-          type="button"
-          onClick={() => useSim.getState().setView('guide')}
-          aria-label="Open the guide"
-          title="How the simulator works (?)"
-          className="num flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[3px] border border-line bg-raise text-xs text-dim transition-colors hover:border-edge hover:text-gold lg:hidden"
-        >
-          ?
-        </button>
+        <IconBtn label={theme === 'paper' ? 'Switch to the night theme' : 'Switch to the paper theme'} title={theme === 'paper' ? 'Night theme' : 'Paper theme'} onClick={() => useSim.getState().setTheme(theme === 'paper' ? 'night' : 'paper')}>
+          {theme === 'paper' ? (
+            <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden>
+              <path d="M13.5 9.6A6 6 0 0 1 6.4 2.5a6 6 0 1 0 7.1 7.1z" fill="currentColor" />
+            </svg>
+          ) : (
+            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden>
+              <circle cx="8" cy="8" r="3.2" fill="currentColor" />
+              <g stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+                <path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6 13 13M3 13l1.4-1.4M11.6 4.4 13 3" />
+              </g>
+            </svg>
+          )}
+        </IconBtn>
+        <span className="hidden sm:block">
+          <IconBtn
+            label={sound ? 'Turn sound off' : 'Turn sound on'}
+            title={sound ? 'Sound on: a quiet tone when something major happens' : 'Sound off'}
+            on={sound}
+            onClick={() => {
+              const next = !sound;
+              useSim.getState().setSound(next);
+              if (next) chime('social');
+            }}
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden>
+              <path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="currentColor" />
+              {sound ? <path d="M10.5 5.5a3.5 3.5 0 0 1 0 5M12.3 3.7a6 6 0 0 1 0 8.6" stroke="currentColor" strokeWidth="1.3" fill="none" strokeLinecap="round" /> : <path d="M10.5 6l4 4M14.5 6l-4 4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />}
+            </svg>
+          </IconBtn>
+        </span>
+        <IconBtn label="Open the guide" title="How the simulator works (?)" on={view === 'guide'} onClick={() => useSim.getState().setView('guide')}>
+          <span className="num">?</span>
+        </IconBtn>
       </div>
     </header>
   );
@@ -184,12 +206,13 @@ function Bulletin() {
   }
   useEffect(() => {
     if (!latest) return;
+    if (useSim.getState().sound) chime(latest.category, /death|bankruptcy|betrayal|separation|collapse|disappearance/.test(latest.kind));
     const id = setTimeout(() => setSeen(latest.id + 1), 9000);
     return () => clearTimeout(id);
   }, [latest?.id]);
   if (!latest || view === 'archive') return null;
   return (
-    <div key={latest.id} className="rise flex items-start gap-3 border-b border-line bg-raise px-4 py-2 lg:px-8">
+    <div key={latest.id} className="rise flex items-start gap-3 border-b border-line bg-gold-deep/50 px-4 py-2 lg:px-8">
       <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: CATEGORY_COLOR[latest.category] }} />
       <p className="min-w-0 flex-1 text-[13px] leading-snug">
         <span className="font-display text-base font-semibold">{latest.title}.</span> <span className="text-dim">{linkNames(w, latest.text, latest.actors)}</span>
@@ -207,13 +230,14 @@ export default function App() {
   const seed = useSim((s) => s.world.seed);
   return (
     <div className="flex h-full overflow-hidden">
-      <Nav />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
+        <Nav />
         <Bulletin key={seed} />
-        <main className="flex-1 overflow-y-auto px-4 pt-6 pb-24 lg:px-8 lg:pb-10" key={view}>
-          <div className="rise mx-auto max-w-[1500px]">
+        <main className="flex-1 overflow-y-auto px-4 pt-7 pb-24 lg:px-8 lg:pb-12" key={view}>
+          <div className="rise mx-auto max-w-[1440px]">
             {view === 'society' && <Society />}
+            {view === 'stories' && <Stories />}
             {view === 'individuals' && <Individuals />}
             {view === 'relationships' && <Relationships />}
             {view === 'observatory' && <Observatory />}

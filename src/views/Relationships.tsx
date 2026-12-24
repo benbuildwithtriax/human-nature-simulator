@@ -7,7 +7,7 @@ import { useSim, useWorld } from '../store/useSim';
 import { useWidth } from '../ui/charts';
 import { Btn, Chip, Empty, KIND_COLOR, NEGATIVE, PageHeader, Panel, Sigil, Who } from '../ui/primitives';
 
-const KINDS: RelKind[] = ['friendship', 'family', 'romantic', 'partnership', 'mentorship', 'rivalry', 'distrust', 'hostility', 'acquaintance'];
+const KINDS: RelKind[] = ['friendship', 'family', 'kin', 'romantic', 'partnership', 'mentorship', 'rivalry', 'distrust', 'hostility', 'acquaintance'];
 const H = 640;
 
 interface Pt {
@@ -187,7 +187,7 @@ export function Relationships() {
       </div>
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <Panel pad={false} className="overflow-hidden">
+        <Panel boxed pad={false} className="overflow-hidden">
           <div ref={ref} className="relative">
             <svg
               width={width || '100%'}
@@ -268,7 +268,7 @@ export function Relationships() {
                     onDoubleClick={() => openDossier(n.id)}
                   >
                     <circle r={r + 5} fill="transparent" />
-                    <circle r={r} fill={`hsl(${n.hue} 22% 26%)`} stroke={n.id === focus ? 'var(--color-gold)' : n.office ? 'var(--color-gold-soft)' : `hsl(${n.hue} 24% 58%)`} strokeWidth={n.id === focus ? 2.5 : 1.3} />
+                    <circle r={r} style={{ fill: `hsl(${n.hue} 22% var(--node-l))` }} stroke={n.id === focus ? 'var(--color-gold)' : n.office ? 'var(--color-gold-soft)' : `hsl(${n.hue} 24% 58%)`} strokeWidth={n.id === focus ? 2.5 : 1.3} />
                     <text y={r + 11} textAnchor="middle" fontSize="10" fill={n.id === lit ? 'var(--color-fg)' : 'var(--color-dim)'} fontFamily="var(--font-sans)" stroke="var(--color-panel)" strokeWidth="3" paintOrder="stroke">
                       {n.first}
                     </text>
